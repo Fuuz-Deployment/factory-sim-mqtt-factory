@@ -1,0 +1,23 @@
+{
+  "name": "@plant-sim/mqtt-factory",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Template for a new equipment simulator app. Copy with `npm run new-app -- <protocol>-<subject>` from sims/.",
+  "main": "src/main.mjs",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node src/main.mjs",
+    "test": "node --test --test-reporter=spec \"test/*.test.mjs\""
+  },
+  "dependencies": {
+    "@plant-sim/sim-core": "0.1.0",
+    "mqtt": "5.16.1",
+    "protobufjs": "8.8.1"
+  },
+  "devDependencies": {
+    "aedes": "1.2.0"
+  }
+}

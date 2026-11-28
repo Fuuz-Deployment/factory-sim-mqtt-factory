@@ -1,0 +1,31 @@
+# Template app. Runs alone:   docker compose -f apps/mqtt-factory/docker-compose.yml up -d --build   (from sims/)
+# or with every app:          docker compose --profile template up -d --build                    (from sims/, root compose)
+#
+# Every app's compose file declares the same `plant-floor` network (identical definitions merge
+# when the root compose includes them). Each device gets a static IP and listens on its REAL
+# protocol port there, like a machine on an OT subnet; host ports are only for tools on the PC.
+
+services:
+  mqtt-factory:
+    build: { context: ../.., dockerfile: apps/mqtt-factory/Dockerfile }
+    image: plant-sim/mqtt-factory:0.1.0
+    hostname: mqtt-factory
+    environment:
+      PRESET: ${MQTT_FACTORY_PRESET:-example-device}
+      DEVICE_NAME: ${MQTT_FACTORY_DEVICE_NAME:-}
+      ADVERTISE_HOST: ${MQTT_FACTORY_ADVERTISE_HOST:-localhost}
+    ports:
+      - "${MQTT_FACTORY_UI_PORT:-7051}:8080"        # config UI + control API
+      - "${MQTT_FACTORY_PROTOCOL_PORT:-7091}:7000"  # the template protocol
+    volumes: ["mqtt-factory-data:/data"]
+    networks:
+      plant-floor: { ipv4_address: 172.30.0.52 }
+    restart: unless-stopped
+
+volumes:
+  mqtt-factory-data:
+
+networks:
+  plant-floor:
+    name: plant-floor
+    ipam: { config: [ { subnet: 172.30.0.0/24 } ] }

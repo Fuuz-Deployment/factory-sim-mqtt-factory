@@ -1,0 +1,75 @@
+{
+  "title": "Example device",
+  "description": "A small mixing skid that exercises every core feature: rate groups, each generator type, limit alarms, a catalog, a state model, scenarios. Copy and rename for a new app.",
+  "device": {
+    "name": "EXAMPLE-01",
+    "description": "Template device",
+    "identity": { "vendor": "Example Co", "model": "EX-100", "serial": "EX100-0001", "firmware": "1.0.0" },
+    "updateMs": 1000,
+    "timeFactor": 1,
+    "seed": "20261128",
+    "run": "run"
+  },
+  "model": {
+    "initial": "Running",
+    "states": {
+      "Running": { "dwellS": { "min": 300, "max": 900 }, "next": { "Idle": 3, "Fault": 1 } },
+      "Idle": { "dwellS": { "min": 30, "max": 120 }, "next": { "Running": 1 } },
+      "Fault": { "dwellS": { "min": 20, "max": 60 }, "next": { "Running": 1 }, "alarm": "MOTOR_OVERLOAD" }
+    }
+  },
+  "groups": [
+    { "id": "fast", "name": "Fast (200 ms)", "updateMs": 200 },
+    { "id": "slow", "name": "Slow (5 s)", "updateMs": 5000 }
+  ],
+  "tags": [
+    { "id": "State", "name": "Mixer.State", "dataType": "string", "generator": { "type": "expr", "expr": "state" }, "address": { "path": "Mixer/State" } },
+    { "id": "Running", "name": "Mixer.Running", "dataType": "bool", "generator": { "type": "expr", "expr": "state == 'Running'" }, "address": { "path": "Mixer/Running" } },
+    { "id": "SpeedSP", "name": "Mixer.SpeedSetpoint", "dataType": "float32", "unit": "rpm", "writable": true, "range": { "min": 0, "max": 1800 }, "generator": { "type": "manual", "value": 1200 }, "address": { "path": "Mixer/SpeedSetpoint" } },
+    { "id": "Speed", "name": "Mixer.Speed", "dataType": "float32", "unit": "rpm", "group": "fast", "decimals": 1, "range": { "min": 0, "max": 1800 }, "noise": { "sigma": 2 },
+      "generator": { "type": "expr", "expr": "state == 'Running' ? SpeedSP : 0" }, "address": { "path": "Mixer/Speed" } },
+    { "id": "MotorCurrent", "name": "Mixer.MotorCurrent", "dataType": "float32", "unit": "A", "group": "fast", "decimals": 2, "range": { "min": 0, "max": 60 },
+      "generator": { "type": "follow", "tag": "Speed", "gain": 0.025, "offset": 1.5, "tauS": 2 },
+      "alarms": [ { "type": "hi", "limit": 40, "deadband": 2, "delayS": 3, "text": "Motor current high", "code": "MTR_I_HI" } ], "address": { "path": "Mixer/MotorCurrent" } },
+    { "id": "Temperature", "name": "Tank.Temperature", "dataType": "float32", "unit": "degC", "decimals": 2, "range": { "min": 0, "max": 100 },
+      "generator": { "type": "walk", "min": 55, "max": 75, "mean": 65, "stepSigma": 0.15, "revert": 0.02 },
+      "alarms": [ { "type": "hi", "limit": 72, "deadband": 0.5, "text": "Tank temperature high" }, { "type": "hihi", "limit": 74, "text": "Tank temperature high-high" }, { "type": "lo", "limit": 57, "deadband": 0.5, "text": "Tank temperature low" } ],
+      "address": { "path": "Tank/Temperature" } },
+    { "id": "Level", "name": "Tank.Level", "dataType": "float32", "unit": "%", "decimals": 1, "range": { "min": 0, "max": 100 }, "generator": { "type": "triangle", "min": 20, "max": 90, "periodS": 600 }, "address": { "path": "Tank/Level" } },
+    { "id": "Pressure", "name": "Tank.Pressure", "dataType": "float64", "unit": "bar", "decimals": 3, "range": { "min": 0, "max": 6 }, "generator": { "type": "sine", "min": 1.8, "max": 2.4, "periodS": 120 }, "address": { "path": "Tank/Pressure" } },
+    { "id": "BatchCount", "name": "Mixer.BatchCount", "dataType": "uint32", "writable": true, "generator": { "type": "counter", "start": 0, "ratePerS": 0.05, "when": "state == 'Running'" }, "address": { "path": "Mixer/BatchCount" } },
+    { "id": "Recipe", "name": "Mixer.Recipe", "dataType": "string", "maxLength": 32, "group": "slow", "generator": { "type": "steps", "values": ["SAUCE-A", "SAUCE-B", "SAUCE-C"], "dwellS": 1800 }, "address": { "path": "Mixer/Recipe" } },
+    { "id": "ValvePositions", "name": "Valves.Position", "dataType": "int16", "arrayLength": 4, "unit": "%", "generator": { "type": "random", "min": 0, "max": 100 }, "address": { "path": "Valves/Position" } },
+    { "id": "AgitatorOn", "name": "Mixer.Agitator", "dataType": "bool", "generator": { "type": "square", "low": false, "high": true, "periodS": 60, "duty": 0.7 }, "address": { "path": "Mixer/Agitator" } },
+    { "id": "LastCIP", "name": "Tank.LastCIP", "dataType": "datetime", "generator": { "type": "constant", "value": 1764288000000 }, "address": { "path": "Tank/LastCIP" } },
+    { "id": "Mode", "name": "Mixer.Mode", "dataType": "int16", "generator": { "type": "state", "values": { "Running": 1, "Idle": 2, "Fault": 3 }, "default": 0 }, "address": { "path": "Mixer/Mode" } }
+  ],
+  "alarms": [
+    { "id": "MOTOR_OVERLOAD", "code": "E101", "text": "Mixer motor overload", "severity": 800, "category": "equipment" },
+    { "id": "ESTOP", "code": "E001", "text": "Emergency stop pressed", "severity": 1000, "category": "safety" },
+    { "id": "LOW_AIR", "code": "W210", "text": "Instrument air pressure low", "severity": 400, "category": "utility" }
+  ],
+  "scenarios": [
+    { "id": "sensor-failure", "name": "Temperature sensor fails", "description": "The probe drifts for a minute, then reads bad.",
+      "steps": [
+        { "atS": 0, "action": "fault", "fault": { "target": "Temperature", "type": "drift", "params": { "ratePerS": 0.2 } } },
+        { "atS": 60, "action": "fault", "fault": { "target": "Temperature", "type": "quality", "params": { "quality": "bad" } } },
+        { "atS": 120, "action": "clearFaults" }
+      ] },
+    { "id": "estop", "name": "E-stop and recovery", "description": "E-stop, controller stops, operator resets after 30 s.",
+      "steps": [
+        { "atS": 0, "action": "alarm", "id": "ESTOP" },
+        { "atS": 0, "action": "stop" },
+        { "atS": 30, "action": "clearAlarm", "id": "ESTOP" },
+        { "atS": 35, "action": "run" }
+      ] },
+    { "id": "network-flap", "name": "Network flap", "description": "Two minutes of 10 s up / 5 s down, with 300 ms latency.",
+      "steps": [
+        { "atS": 0, "action": "fault", "fault": { "target": "device", "type": "flap", "params": { "upS": 10, "downS": 5 }, "durationS": 120 } },
+        { "atS": 0, "action": "fault", "fault": { "target": "device", "type": "latency", "params": { "ms": 300, "jitterMs": 100 }, "durationS": 120 } }
+      ] }
+  ],
+  "randomFaults": [
+    { "target": "Pressure", "type": "spike", "params": { "probability": 0.2, "magnitude": 1.5 }, "mtbfS": 3600, "durationS": { "min": 20, "max": 60 }, "enabled": false }
+  ]
+}
