@@ -3,14 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Template for a new equipment simulator app. Copy with `npm run new-app -- <protocol>-<subject>` from sims/.",
+  "description": "MQTT factory simulator: 10 devices publishing Sparkplug B 3.0, UNS JSON and VDA 5050 to a Mosquitto broker, with the shared config UI.",
   "main": "src/main.mjs",
   "engines": {
     "node": ">=22"
   },
   "scripts": {
     "start": "node src/main.mjs",
-    "test": "node --test --test-reporter=spec \"test/*.test.mjs\""
+    "test": "node --test --test-reporter=spec \"test/*.test.mjs\"",
+    "make-preset": "node tools/make-preset.mjs"
   },
   "dependencies": {
     "@plant-sim/sim-core": "0.1.0",

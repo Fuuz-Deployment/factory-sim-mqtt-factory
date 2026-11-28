@@ -1,0 +1,2648 @@
+{
+  "title": "Factory: 10 devices",
+  "description": "4 injection moulding machines, 2 assembly cells, 2 AGVs, an air compressor and an energy meter, ~10 metrics each, every metric published every 10 s as Sparkplug B and UNS JSON (AGVs also VDA 5050).",
+  "device": {
+    "name": "ACME-Detroit",
+    "description": "MQTT factory (Sparkplug group = this name unless groupId is set)",
+    "identity": {
+      "vendor": "plant-sims",
+      "model": "MQTT factory",
+      "softwareVersion": "0.1.0"
+    },
+    "updateMs": 1000,
+    "timeFactor": 1,
+    "seed": "20261128",
+    "run": "run"
+  },
+  "model": {
+    "initial": "Production",
+    "states": {
+      "Production": {
+        "dwellS": {
+          "min": 3600,
+          "max": 7200
+        },
+        "next": {
+          "Break": 1
+        }
+      },
+      "Break": {
+        "dwellS": {
+          "min": 900,
+          "max": 1800
+        },
+        "next": {
+          "Production": 1
+        }
+      }
+    }
+  },
+  "groups": [],
+  "tags": [
+    {
+      "id": "IMM01_MachineStatus_Running",
+      "name": "IMM-01/MachineStatus/Running",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "state == 'Production' && sin(t / 900 + 0) > -0.75"
+      },
+      "address": {
+        "device": "IMM-01",
+        "metric": "MachineStatus/Running"
+      }
+    },
+    {
+      "id": "IMM01_MachineStatus_MachineMode",
+      "name": "IMM-01/MachineStatus/MachineMode",
+      "dataType": "string",
+      "generator": {
+        "type": "expr",
+        "expr": "IMM01_MachineStatus_Running ? 'AUTOMATIC' : (state == 'Production' ? 'SETUP' : 'SLEEP')"
+      },
+      "address": {
+        "device": "IMM-01",
+        "metric": "MachineStatus/MachineMode"
+      }
+    },
+    {
+      "id": "IMM01_MachineStatus_Alarm",
+      "name": "IMM-01/MachineStatus/Alarm",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "state == 'Production' && !IMM01_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-01",
+        "metric": "MachineStatus/Alarm"
+      }
+    },
+    {
+      "id": "IMM01_Machine_MachineCycleCounter",
+      "name": "IMM-01/Machine/MachineCycleCounter",
+      "dataType": "uint64",
+      "generator": {
+        "type": "counter",
+        "start": 100000,
+        "ratePerS": 0.03571,
+        "when": "IMM01_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-01",
+        "metric": "Machine/MachineCycleCounter"
+      }
+    },
+    {
+      "id": "IMM01_Cycle_CycleTime",
+      "name": "IMM-01/Cycle/CycleTime",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 26.5,
+        "max": 29.5,
+        "mean": 28,
+        "stepSigma": 0.05,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-01",
+        "metric": "Cycle/CycleTime"
+      },
+      "unit": "s",
+      "decimals": 2,
+      "range": {
+        "min": 0,
+        "max": 120
+      }
+    },
+    {
+      "id": "IMM01_InjectionUnit_1_CushionStroke",
+      "name": "IMM-01/InjectionUnit_1/CushionStroke",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 4.8,
+        "max": 7.2,
+        "mean": 6,
+        "stepSigma": 0.03,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-01",
+        "metric": "InjectionUnit_1/CushionStroke"
+      },
+      "unit": "mm",
+      "decimals": 2,
+      "alarms": [
+        {
+          "type": "lo",
+          "limit": 5,
+          "deadband": 0.1,
+          "text": "IMM-01 cushion low",
+          "code": "IMM-01-CUSH-LO"
+        }
+      ]
+    },
+    {
+      "id": "IMM01_InjectionUnit_1_InjectionTime",
+      "name": "IMM-01/InjectionUnit_1/InjectionTime",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 1.05,
+        "max": 1.3499999999999999,
+        "mean": 1.2,
+        "stepSigma": 0.005,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-01",
+        "metric": "InjectionUnit_1/InjectionTime"
+      },
+      "unit": "s",
+      "decimals": 3
+    },
+    {
+      "id": "IMM01_InjectionUnit_1_TemperatureZone_1_Actual",
+      "name": "IMM-01/InjectionUnit_1/TemperatureZone_1/Actual",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 222,
+        "max": 238,
+        "mean": 230,
+        "stepSigma": 0.15,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-01",
+        "metric": "InjectionUnit_1/TemperatureZone_1/Actual"
+      },
+      "unit": "degC",
+      "decimals": 1,
+      "range": {
+        "min": 0,
+        "max": 400
+      },
+      "alarms": [
+        {
+          "type": "hi",
+          "limit": 245,
+          "deadband": 1,
+          "text": "IMM-01 barrel zone 1 high",
+          "code": "IMM-01-Z1-HI"
+        }
+      ]
+    },
+    {
+      "id": "IMM01_Mould_TemperatureZone_1_Actual",
+      "name": "IMM-01/Mould/TemperatureZone_1/Actual",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 55,
+        "max": 65,
+        "mean": 60,
+        "stepSigma": 0.1,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-01",
+        "metric": "Mould/TemperatureZone_1/Actual"
+      },
+      "unit": "degC",
+      "decimals": 1
+    },
+    {
+      "id": "IMM01_Hydraulics_OilTemperature",
+      "name": "IMM-01/Hydraulics/OilTemperature",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 39,
+        "max": 51,
+        "mean": 45,
+        "stepSigma": 0.08,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-01",
+        "metric": "Hydraulics/OilTemperature"
+      },
+      "unit": "degC",
+      "decimals": 1
+    },
+    {
+      "id": "IMM01_Job_GoodParts",
+      "name": "IMM-01/Job/GoodParts",
+      "dataType": "uint32",
+      "generator": {
+        "type": "counter",
+        "start": 0,
+        "ratePerS": 0.14071,
+        "when": "IMM01_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-01",
+        "metric": "Job/GoodParts"
+      },
+      "writable": true,
+      "unit": "parts"
+    },
+    {
+      "id": "IMM01_Job_BadParts",
+      "name": "IMM-01/Job/BadParts",
+      "dataType": "uint32",
+      "generator": {
+        "type": "counter",
+        "start": 0,
+        "ratePerS": 0.00214,
+        "when": "IMM01_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-01",
+        "metric": "Job/BadParts"
+      },
+      "writable": true,
+      "unit": "parts"
+    },
+    {
+      "id": "IMM02_MachineStatus_Running",
+      "name": "IMM-02/MachineStatus/Running",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "state == 'Production' && sin(t / 1070 + 1) > -0.75"
+      },
+      "address": {
+        "device": "IMM-02",
+        "metric": "MachineStatus/Running"
+      }
+    },
+    {
+      "id": "IMM02_MachineStatus_MachineMode",
+      "name": "IMM-02/MachineStatus/MachineMode",
+      "dataType": "string",
+      "generator": {
+        "type": "expr",
+        "expr": "IMM02_MachineStatus_Running ? 'AUTOMATIC' : (state == 'Production' ? 'SETUP' : 'SLEEP')"
+      },
+      "address": {
+        "device": "IMM-02",
+        "metric": "MachineStatus/MachineMode"
+      }
+    },
+    {
+      "id": "IMM02_MachineStatus_Alarm",
+      "name": "IMM-02/MachineStatus/Alarm",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "state == 'Production' && !IMM02_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-02",
+        "metric": "MachineStatus/Alarm"
+      }
+    },
+    {
+      "id": "IMM02_Machine_MachineCycleCounter",
+      "name": "IMM-02/Machine/MachineCycleCounter",
+      "dataType": "uint64",
+      "generator": {
+        "type": "counter",
+        "start": 200000,
+        "ratePerS": 0.03125,
+        "when": "IMM02_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-02",
+        "metric": "Machine/MachineCycleCounter"
+      }
+    },
+    {
+      "id": "IMM02_Cycle_CycleTime",
+      "name": "IMM-02/Cycle/CycleTime",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 30.5,
+        "max": 33.5,
+        "mean": 32,
+        "stepSigma": 0.05,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-02",
+        "metric": "Cycle/CycleTime"
+      },
+      "unit": "s",
+      "decimals": 2,
+      "range": {
+        "min": 0,
+        "max": 120
+      }
+    },
+    {
+      "id": "IMM02_InjectionUnit_1_CushionStroke",
+      "name": "IMM-02/InjectionUnit_1/CushionStroke",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 4.8,
+        "max": 7.2,
+        "mean": 6,
+        "stepSigma": 0.03,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-02",
+        "metric": "InjectionUnit_1/CushionStroke"
+      },
+      "unit": "mm",
+      "decimals": 2,
+      "alarms": [
+        {
+          "type": "lo",
+          "limit": 5,
+          "deadband": 0.1,
+          "text": "IMM-02 cushion low",
+          "code": "IMM-02-CUSH-LO"
+        }
+      ]
+    },
+    {
+      "id": "IMM02_InjectionUnit_1_InjectionTime",
+      "name": "IMM-02/InjectionUnit_1/InjectionTime",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 1.1500000000000001,
+        "max": 1.45,
+        "mean": 1.3,
+        "stepSigma": 0.005,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-02",
+        "metric": "InjectionUnit_1/InjectionTime"
+      },
+      "unit": "s",
+      "decimals": 3
+    },
+    {
+      "id": "IMM02_InjectionUnit_1_TemperatureZone_1_Actual",
+      "name": "IMM-02/InjectionUnit_1/TemperatureZone_1/Actual",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 227,
+        "max": 243,
+        "mean": 235,
+        "stepSigma": 0.15,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-02",
+        "metric": "InjectionUnit_1/TemperatureZone_1/Actual"
+      },
+      "unit": "degC",
+      "decimals": 1,
+      "range": {
+        "min": 0,
+        "max": 400
+      },
+      "alarms": [
+        {
+          "type": "hi",
+          "limit": 250,
+          "deadband": 1,
+          "text": "IMM-02 barrel zone 1 high",
+          "code": "IMM-02-Z1-HI"
+        }
+      ]
+    },
+    {
+      "id": "IMM02_Mould_TemperatureZone_1_Actual",
+      "name": "IMM-02/Mould/TemperatureZone_1/Actual",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 55,
+        "max": 65,
+        "mean": 60,
+        "stepSigma": 0.1,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-02",
+        "metric": "Mould/TemperatureZone_1/Actual"
+      },
+      "unit": "degC",
+      "decimals": 1
+    },
+    {
+      "id": "IMM02_Hydraulics_OilTemperature",
+      "name": "IMM-02/Hydraulics/OilTemperature",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 39,
+        "max": 51,
+        "mean": 45,
+        "stepSigma": 0.08,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-02",
+        "metric": "Hydraulics/OilTemperature"
+      },
+      "unit": "degC",
+      "decimals": 1
+    },
+    {
+      "id": "IMM02_Job_GoodParts",
+      "name": "IMM-02/Job/GoodParts",
+      "dataType": "uint32",
+      "generator": {
+        "type": "counter",
+        "start": 0,
+        "ratePerS": 0.06156,
+        "when": "IMM02_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-02",
+        "metric": "Job/GoodParts"
+      },
+      "writable": true,
+      "unit": "parts"
+    },
+    {
+      "id": "IMM02_Job_BadParts",
+      "name": "IMM-02/Job/BadParts",
+      "dataType": "uint32",
+      "generator": {
+        "type": "counter",
+        "start": 0,
+        "ratePerS": 0.00094,
+        "when": "IMM02_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-02",
+        "metric": "Job/BadParts"
+      },
+      "writable": true,
+      "unit": "parts"
+    },
+    {
+      "id": "IMM03_MachineStatus_Running",
+      "name": "IMM-03/MachineStatus/Running",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "state == 'Production' && sin(t / 1240 + 2) > -0.75"
+      },
+      "address": {
+        "device": "IMM-03",
+        "metric": "MachineStatus/Running"
+      }
+    },
+    {
+      "id": "IMM03_MachineStatus_MachineMode",
+      "name": "IMM-03/MachineStatus/MachineMode",
+      "dataType": "string",
+      "generator": {
+        "type": "expr",
+        "expr": "IMM03_MachineStatus_Running ? 'AUTOMATIC' : (state == 'Production' ? 'SETUP' : 'SLEEP')"
+      },
+      "address": {
+        "device": "IMM-03",
+        "metric": "MachineStatus/MachineMode"
+      }
+    },
+    {
+      "id": "IMM03_MachineStatus_Alarm",
+      "name": "IMM-03/MachineStatus/Alarm",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "state == 'Production' && !IMM03_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-03",
+        "metric": "MachineStatus/Alarm"
+      }
+    },
+    {
+      "id": "IMM03_Machine_MachineCycleCounter",
+      "name": "IMM-03/Machine/MachineCycleCounter",
+      "dataType": "uint64",
+      "generator": {
+        "type": "counter",
+        "start": 300000,
+        "ratePerS": 0.04167,
+        "when": "IMM03_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-03",
+        "metric": "Machine/MachineCycleCounter"
+      }
+    },
+    {
+      "id": "IMM03_Cycle_CycleTime",
+      "name": "IMM-03/Cycle/CycleTime",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 22.5,
+        "max": 25.5,
+        "mean": 24,
+        "stepSigma": 0.05,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-03",
+        "metric": "Cycle/CycleTime"
+      },
+      "unit": "s",
+      "decimals": 2,
+      "range": {
+        "min": 0,
+        "max": 120
+      }
+    },
+    {
+      "id": "IMM03_InjectionUnit_1_CushionStroke",
+      "name": "IMM-03/InjectionUnit_1/CushionStroke",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 4.8,
+        "max": 7.2,
+        "mean": 6,
+        "stepSigma": 0.03,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-03",
+        "metric": "InjectionUnit_1/CushionStroke"
+      },
+      "unit": "mm",
+      "decimals": 2,
+      "alarms": [
+        {
+          "type": "lo",
+          "limit": 5,
+          "deadband": 0.1,
+          "text": "IMM-03 cushion low",
+          "code": "IMM-03-CUSH-LO"
+        }
+      ]
+    },
+    {
+      "id": "IMM03_InjectionUnit_1_InjectionTime",
+      "name": "IMM-03/InjectionUnit_1/InjectionTime",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 1.25,
+        "max": 1.5499999999999998,
+        "mean": 1.4,
+        "stepSigma": 0.005,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-03",
+        "metric": "InjectionUnit_1/InjectionTime"
+      },
+      "unit": "s",
+      "decimals": 3
+    },
+    {
+      "id": "IMM03_InjectionUnit_1_TemperatureZone_1_Actual",
+      "name": "IMM-03/InjectionUnit_1/TemperatureZone_1/Actual",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 232,
+        "max": 248,
+        "mean": 240,
+        "stepSigma": 0.15,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-03",
+        "metric": "InjectionUnit_1/TemperatureZone_1/Actual"
+      },
+      "unit": "degC",
+      "decimals": 1,
+      "range": {
+        "min": 0,
+        "max": 400
+      },
+      "alarms": [
+        {
+          "type": "hi",
+          "limit": 255,
+          "deadband": 1,
+          "text": "IMM-03 barrel zone 1 high",
+          "code": "IMM-03-Z1-HI"
+        }
+      ]
+    },
+    {
+      "id": "IMM03_Mould_TemperatureZone_1_Actual",
+      "name": "IMM-03/Mould/TemperatureZone_1/Actual",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 55,
+        "max": 65,
+        "mean": 60,
+        "stepSigma": 0.1,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-03",
+        "metric": "Mould/TemperatureZone_1/Actual"
+      },
+      "unit": "degC",
+      "decimals": 1
+    },
+    {
+      "id": "IMM03_Hydraulics_OilTemperature",
+      "name": "IMM-03/Hydraulics/OilTemperature",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 39,
+        "max": 51,
+        "mean": 45,
+        "stepSigma": 0.08,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-03",
+        "metric": "Hydraulics/OilTemperature"
+      },
+      "unit": "degC",
+      "decimals": 1
+    },
+    {
+      "id": "IMM03_Job_GoodParts",
+      "name": "IMM-03/Job/GoodParts",
+      "dataType": "uint32",
+      "generator": {
+        "type": "counter",
+        "start": 0,
+        "ratePerS": 0.32833,
+        "when": "IMM03_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-03",
+        "metric": "Job/GoodParts"
+      },
+      "writable": true,
+      "unit": "parts"
+    },
+    {
+      "id": "IMM03_Job_BadParts",
+      "name": "IMM-03/Job/BadParts",
+      "dataType": "uint32",
+      "generator": {
+        "type": "counter",
+        "start": 0,
+        "ratePerS": 0.005,
+        "when": "IMM03_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-03",
+        "metric": "Job/BadParts"
+      },
+      "writable": true,
+      "unit": "parts"
+    },
+    {
+      "id": "IMM04_MachineStatus_Running",
+      "name": "IMM-04/MachineStatus/Running",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "state == 'Production' && sin(t / 1410 + 3) > -0.75"
+      },
+      "address": {
+        "device": "IMM-04",
+        "metric": "MachineStatus/Running"
+      }
+    },
+    {
+      "id": "IMM04_MachineStatus_MachineMode",
+      "name": "IMM-04/MachineStatus/MachineMode",
+      "dataType": "string",
+      "generator": {
+        "type": "expr",
+        "expr": "IMM04_MachineStatus_Running ? 'AUTOMATIC' : (state == 'Production' ? 'SETUP' : 'SLEEP')"
+      },
+      "address": {
+        "device": "IMM-04",
+        "metric": "MachineStatus/MachineMode"
+      }
+    },
+    {
+      "id": "IMM04_MachineStatus_Alarm",
+      "name": "IMM-04/MachineStatus/Alarm",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "state == 'Production' && !IMM04_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-04",
+        "metric": "MachineStatus/Alarm"
+      }
+    },
+    {
+      "id": "IMM04_Machine_MachineCycleCounter",
+      "name": "IMM-04/Machine/MachineCycleCounter",
+      "dataType": "uint64",
+      "generator": {
+        "type": "counter",
+        "start": 400000,
+        "ratePerS": 0.025,
+        "when": "IMM04_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-04",
+        "metric": "Machine/MachineCycleCounter"
+      }
+    },
+    {
+      "id": "IMM04_Cycle_CycleTime",
+      "name": "IMM-04/Cycle/CycleTime",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 38.5,
+        "max": 41.5,
+        "mean": 40,
+        "stepSigma": 0.05,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-04",
+        "metric": "Cycle/CycleTime"
+      },
+      "unit": "s",
+      "decimals": 2,
+      "range": {
+        "min": 0,
+        "max": 120
+      }
+    },
+    {
+      "id": "IMM04_InjectionUnit_1_CushionStroke",
+      "name": "IMM-04/InjectionUnit_1/CushionStroke",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 4.8,
+        "max": 7.2,
+        "mean": 6,
+        "stepSigma": 0.03,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-04",
+        "metric": "InjectionUnit_1/CushionStroke"
+      },
+      "unit": "mm",
+      "decimals": 2,
+      "alarms": [
+        {
+          "type": "lo",
+          "limit": 5,
+          "deadband": 0.1,
+          "text": "IMM-04 cushion low",
+          "code": "IMM-04-CUSH-LO"
+        }
+      ]
+    },
+    {
+      "id": "IMM04_InjectionUnit_1_InjectionTime",
+      "name": "IMM-04/InjectionUnit_1/InjectionTime",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 1.35,
+        "max": 1.65,
+        "mean": 1.5,
+        "stepSigma": 0.005,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-04",
+        "metric": "InjectionUnit_1/InjectionTime"
+      },
+      "unit": "s",
+      "decimals": 3
+    },
+    {
+      "id": "IMM04_InjectionUnit_1_TemperatureZone_1_Actual",
+      "name": "IMM-04/InjectionUnit_1/TemperatureZone_1/Actual",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 237,
+        "max": 253,
+        "mean": 245,
+        "stepSigma": 0.15,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-04",
+        "metric": "InjectionUnit_1/TemperatureZone_1/Actual"
+      },
+      "unit": "degC",
+      "decimals": 1,
+      "range": {
+        "min": 0,
+        "max": 400
+      },
+      "alarms": [
+        {
+          "type": "hi",
+          "limit": 260,
+          "deadband": 1,
+          "text": "IMM-04 barrel zone 1 high",
+          "code": "IMM-04-Z1-HI"
+        }
+      ]
+    },
+    {
+      "id": "IMM04_Mould_TemperatureZone_1_Actual",
+      "name": "IMM-04/Mould/TemperatureZone_1/Actual",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 55,
+        "max": 65,
+        "mean": 60,
+        "stepSigma": 0.1,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-04",
+        "metric": "Mould/TemperatureZone_1/Actual"
+      },
+      "unit": "degC",
+      "decimals": 1
+    },
+    {
+      "id": "IMM04_Hydraulics_OilTemperature",
+      "name": "IMM-04/Hydraulics/OilTemperature",
+      "dataType": "float64",
+      "generator": {
+        "type": "walk",
+        "min": 39,
+        "max": 51,
+        "mean": 45,
+        "stepSigma": 0.08,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "IMM-04",
+        "metric": "Hydraulics/OilTemperature"
+      },
+      "unit": "degC",
+      "decimals": 1
+    },
+    {
+      "id": "IMM04_Job_GoodParts",
+      "name": "IMM-04/Job/GoodParts",
+      "dataType": "uint32",
+      "generator": {
+        "type": "counter",
+        "start": 0,
+        "ratePerS": 0.02463,
+        "when": "IMM04_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-04",
+        "metric": "Job/GoodParts"
+      },
+      "writable": true,
+      "unit": "parts"
+    },
+    {
+      "id": "IMM04_Job_BadParts",
+      "name": "IMM-04/Job/BadParts",
+      "dataType": "uint32",
+      "generator": {
+        "type": "counter",
+        "start": 0,
+        "ratePerS": 0.00038,
+        "when": "IMM04_MachineStatus_Running"
+      },
+      "address": {
+        "device": "IMM-04",
+        "metric": "Job/BadParts"
+      },
+      "writable": true,
+      "unit": "parts"
+    },
+    {
+      "id": "ASM01_Running",
+      "name": "ASM-01/Running",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "state == 'Production' && sin(t / 700 + 0) > -0.85"
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "Running"
+      }
+    },
+    {
+      "id": "ASM01_State",
+      "name": "ASM-01/State",
+      "dataType": "string",
+      "generator": {
+        "type": "expr",
+        "expr": "ASM01_Running ? 'Execute' : (state == 'Production' ? 'Held' : 'Idle')"
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "State"
+      }
+    },
+    {
+      "id": "ASM01_MachSpeed",
+      "name": "ASM-01/MachSpeed",
+      "dataType": "float32",
+      "generator": {
+        "type": "manual",
+        "value": 12
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "MachSpeed"
+      },
+      "writable": true,
+      "unit": "parts/min",
+      "range": {
+        "min": 0,
+        "max": 30
+      }
+    },
+    {
+      "id": "ASM01_CurMachSpeed",
+      "name": "ASM-01/CurMachSpeed",
+      "dataType": "float32",
+      "generator": {
+        "type": "expr",
+        "expr": "ASM01_Running ? ASM01_MachSpeed : 0"
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "CurMachSpeed"
+      },
+      "unit": "parts/min",
+      "decimals": 2,
+      "noise": {
+        "sigma": 0.2
+      }
+    },
+    {
+      "id": "ASM01_ProdProcessedCount",
+      "name": "ASM-01/ProdProcessedCount",
+      "dataType": "uint32",
+      "generator": {
+        "type": "counter",
+        "ratePerS": 0.2,
+        "when": "ASM01_Running"
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "ProdProcessedCount"
+      },
+      "writable": true
+    },
+    {
+      "id": "ASM01_ProdDefectiveCount",
+      "name": "ASM-01/ProdDefectiveCount",
+      "dataType": "uint32",
+      "generator": {
+        "type": "counter",
+        "ratePerS": 0.002,
+        "when": "ASM01_Running"
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "ProdDefectiveCount"
+      },
+      "writable": true
+    },
+    {
+      "id": "ASM01_StationCycleTime",
+      "name": "ASM-01/StationCycleTime",
+      "dataType": "float32",
+      "generator": {
+        "type": "walk",
+        "min": 4.4,
+        "max": 5.6,
+        "mean": 5,
+        "stepSigma": 0.02,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "StationCycleTime"
+      },
+      "unit": "s",
+      "decimals": 2
+    },
+    {
+      "id": "ASM01_Screw_Torque",
+      "name": "ASM-01/Screw/Torque",
+      "dataType": "float32",
+      "generator": {
+        "type": "walk",
+        "min": 3.9,
+        "max": 5.1,
+        "mean": 4.5,
+        "stepSigma": 0.03,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "Screw/Torque"
+      },
+      "unit": "Nm",
+      "decimals": 2,
+      "alarms": [
+        {
+          "type": "lo",
+          "limit": 4,
+          "text": "ASM-01 screw torque low",
+          "code": "ASM-01-TQ-LO"
+        },
+        {
+          "type": "hi",
+          "limit": 5,
+          "text": "ASM-01 screw torque high",
+          "code": "ASM-01-TQ-HI"
+        }
+      ]
+    },
+    {
+      "id": "ASM01_Screw_Angle",
+      "name": "ASM-01/Screw/Angle",
+      "dataType": "float32",
+      "generator": {
+        "type": "walk",
+        "min": 695,
+        "max": 745,
+        "mean": 720,
+        "stepSigma": 1,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "Screw/Angle"
+      },
+      "unit": "deg",
+      "decimals": 1
+    },
+    {
+      "id": "ASM01_Vision_Pass",
+      "name": "ASM-01/Vision/Pass",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "rand() > 0.02"
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "Vision/Pass"
+      }
+    },
+    {
+      "id": "ASM01_Blocked",
+      "name": "ASM-01/Blocked",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "state == 'Production' && !ASM01_Running && sin(t / 300) > 0"
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "Blocked"
+      }
+    },
+    {
+      "id": "ASM02_Running",
+      "name": "ASM-02/Running",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "state == 'Production' && sin(t / 930 + 2) > -0.85"
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "Running"
+      }
+    },
+    {
+      "id": "ASM02_State",
+      "name": "ASM-02/State",
+      "dataType": "string",
+      "generator": {
+        "type": "expr",
+        "expr": "ASM02_Running ? 'Execute' : (state == 'Production' ? 'Held' : 'Idle')"
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "State"
+      }
+    },
+    {
+      "id": "ASM02_MachSpeed",
+      "name": "ASM-02/MachSpeed",
+      "dataType": "float32",
+      "generator": {
+        "type": "manual",
+        "value": 15
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "MachSpeed"
+      },
+      "writable": true,
+      "unit": "parts/min",
+      "range": {
+        "min": 0,
+        "max": 30
+      }
+    },
+    {
+      "id": "ASM02_CurMachSpeed",
+      "name": "ASM-02/CurMachSpeed",
+      "dataType": "float32",
+      "generator": {
+        "type": "expr",
+        "expr": "ASM02_Running ? ASM02_MachSpeed : 0"
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "CurMachSpeed"
+      },
+      "unit": "parts/min",
+      "decimals": 2,
+      "noise": {
+        "sigma": 0.2
+      }
+    },
+    {
+      "id": "ASM02_ProdProcessedCount",
+      "name": "ASM-02/ProdProcessedCount",
+      "dataType": "uint32",
+      "generator": {
+        "type": "counter",
+        "ratePerS": 0.25,
+        "when": "ASM02_Running"
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "ProdProcessedCount"
+      },
+      "writable": true
+    },
+    {
+      "id": "ASM02_ProdDefectiveCount",
+      "name": "ASM-02/ProdDefectiveCount",
+      "dataType": "uint32",
+      "generator": {
+        "type": "counter",
+        "ratePerS": 0.0025,
+        "when": "ASM02_Running"
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "ProdDefectiveCount"
+      },
+      "writable": true
+    },
+    {
+      "id": "ASM02_StationCycleTime",
+      "name": "ASM-02/StationCycleTime",
+      "dataType": "float32",
+      "generator": {
+        "type": "walk",
+        "min": 3.4,
+        "max": 4.6,
+        "mean": 4,
+        "stepSigma": 0.02,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "StationCycleTime"
+      },
+      "unit": "s",
+      "decimals": 2
+    },
+    {
+      "id": "ASM02_Screw_Torque",
+      "name": "ASM-02/Screw/Torque",
+      "dataType": "float32",
+      "generator": {
+        "type": "walk",
+        "min": 3.9,
+        "max": 5.1,
+        "mean": 4.5,
+        "stepSigma": 0.03,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "Screw/Torque"
+      },
+      "unit": "Nm",
+      "decimals": 2,
+      "alarms": [
+        {
+          "type": "lo",
+          "limit": 4,
+          "text": "ASM-02 screw torque low",
+          "code": "ASM-02-TQ-LO"
+        },
+        {
+          "type": "hi",
+          "limit": 5,
+          "text": "ASM-02 screw torque high",
+          "code": "ASM-02-TQ-HI"
+        }
+      ]
+    },
+    {
+      "id": "ASM02_Screw_Angle",
+      "name": "ASM-02/Screw/Angle",
+      "dataType": "float32",
+      "generator": {
+        "type": "walk",
+        "min": 695,
+        "max": 745,
+        "mean": 720,
+        "stepSigma": 1,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "Screw/Angle"
+      },
+      "unit": "deg",
+      "decimals": 1
+    },
+    {
+      "id": "ASM02_Vision_Pass",
+      "name": "ASM-02/Vision/Pass",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "rand() > 0.02"
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "Vision/Pass"
+      }
+    },
+    {
+      "id": "ASM02_Blocked",
+      "name": "ASM-02/Blocked",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "state == 'Production' && !ASM02_Running && sin(t / 300) > 0"
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "Blocked"
+      }
+    },
+    {
+      "id": "AGV01_Battery_Charge",
+      "name": "AGV-01/Battery/Charge",
+      "dataType": "float32",
+      "generator": {
+        "type": "triangle",
+        "min": 25,
+        "max": 100,
+        "periodS": 5400
+      },
+      "address": {
+        "device": "AGV-01",
+        "metric": "Battery/Charge"
+      },
+      "unit": "%",
+      "decimals": 1,
+      "alarms": [
+        {
+          "type": "lo",
+          "limit": 30,
+          "deadband": 2,
+          "text": "AGV-01 battery low",
+          "code": "AGV-01-BATT-LO"
+        }
+      ]
+    },
+    {
+      "id": "AGV01_Battery_Charging",
+      "name": "AGV-01/Battery/Charging",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "AGV01_Battery_Charge < 35"
+      },
+      "address": {
+        "device": "AGV-01",
+        "metric": "Battery/Charging"
+      }
+    },
+    {
+      "id": "AGV01_Position_X",
+      "name": "AGV-01/Position/X",
+      "dataType": "float64",
+      "generator": {
+        "type": "sine",
+        "min": 0,
+        "max": 60,
+        "periodS": 240,
+        "phaseDeg": 0
+      },
+      "address": {
+        "device": "AGV-01",
+        "metric": "Position/X"
+      },
+      "unit": "m",
+      "decimals": 3
+    },
+    {
+      "id": "AGV01_Position_Y",
+      "name": "AGV-01/Position/Y",
+      "dataType": "float64",
+      "generator": {
+        "type": "sine",
+        "min": 0,
+        "max": 30,
+        "periodS": 240,
+        "phaseDeg": 90
+      },
+      "address": {
+        "device": "AGV-01",
+        "metric": "Position/Y"
+      },
+      "unit": "m",
+      "decimals": 3
+    },
+    {
+      "id": "AGV01_Position_Theta",
+      "name": "AGV-01/Position/Theta",
+      "dataType": "float64",
+      "generator": {
+        "type": "ramp",
+        "min": -3.14159,
+        "max": 3.14159,
+        "periodS": 240
+      },
+      "address": {
+        "device": "AGV-01",
+        "metric": "Position/Theta"
+      },
+      "unit": "rad",
+      "decimals": 3
+    },
+    {
+      "id": "AGV01_Paused",
+      "name": "AGV-01/Paused",
+      "dataType": "bool",
+      "generator": {
+        "type": "manual",
+        "value": false
+      },
+      "address": {
+        "device": "AGV-01",
+        "metric": "Paused"
+      },
+      "writable": true
+    },
+    {
+      "id": "AGV01_Driving",
+      "name": "AGV-01/Driving",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "state == 'Production' && !AGV01_Paused && !AGV01_Battery_Charging"
+      },
+      "address": {
+        "device": "AGV-01",
+        "metric": "Driving"
+      }
+    },
+    {
+      "id": "AGV01_Velocity",
+      "name": "AGV-01/Velocity",
+      "dataType": "float32",
+      "generator": {
+        "type": "expr",
+        "expr": "AGV01_Driving ? 1.2 : 0"
+      },
+      "address": {
+        "device": "AGV-01",
+        "metric": "Velocity"
+      },
+      "unit": "m/s",
+      "decimals": 2,
+      "noise": {
+        "sigma": 0.03
+      }
+    },
+    {
+      "id": "AGV01_OperatingMode",
+      "name": "AGV-01/OperatingMode",
+      "dataType": "string",
+      "generator": {
+        "type": "constant",
+        "value": "AUTOMATIC"
+      },
+      "address": {
+        "device": "AGV-01",
+        "metric": "OperatingMode"
+      },
+      "writable": true
+    },
+    {
+      "id": "AGV01_OrderId",
+      "name": "AGV-01/OrderId",
+      "dataType": "string",
+      "generator": {
+        "type": "manual",
+        "value": "ORD-1001"
+      },
+      "address": {
+        "device": "AGV-01",
+        "metric": "OrderId"
+      },
+      "writable": true
+    },
+    {
+      "id": "AGV01_LastNodeId",
+      "name": "AGV-01/LastNodeId",
+      "dataType": "string",
+      "generator": {
+        "type": "steps",
+        "values": [
+          "N1",
+          "N2",
+          "N3",
+          "N4",
+          "N5",
+          "N6",
+          "N7",
+          "N8"
+        ],
+        "dwellS": 30
+      },
+      "address": {
+        "device": "AGV-01",
+        "metric": "LastNodeId"
+      }
+    },
+    {
+      "id": "AGV01_Error_Code",
+      "name": "AGV-01/Error/Code",
+      "dataType": "int32",
+      "generator": {
+        "type": "constant",
+        "value": 0
+      },
+      "address": {
+        "device": "AGV-01",
+        "metric": "Error/Code"
+      },
+      "writable": true
+    },
+    {
+      "id": "AGV02_Battery_Charge",
+      "name": "AGV-02/Battery/Charge",
+      "dataType": "float32",
+      "generator": {
+        "type": "triangle",
+        "min": 25,
+        "max": 100,
+        "periodS": 6300
+      },
+      "address": {
+        "device": "AGV-02",
+        "metric": "Battery/Charge"
+      },
+      "unit": "%",
+      "decimals": 1,
+      "alarms": [
+        {
+          "type": "lo",
+          "limit": 30,
+          "deadband": 2,
+          "text": "AGV-02 battery low",
+          "code": "AGV-02-BATT-LO"
+        }
+      ]
+    },
+    {
+      "id": "AGV02_Battery_Charging",
+      "name": "AGV-02/Battery/Charging",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "AGV02_Battery_Charge < 35"
+      },
+      "address": {
+        "device": "AGV-02",
+        "metric": "Battery/Charging"
+      }
+    },
+    {
+      "id": "AGV02_Position_X",
+      "name": "AGV-02/Position/X",
+      "dataType": "float64",
+      "generator": {
+        "type": "sine",
+        "min": 0,
+        "max": 60,
+        "periodS": 300,
+        "phaseDeg": 90
+      },
+      "address": {
+        "device": "AGV-02",
+        "metric": "Position/X"
+      },
+      "unit": "m",
+      "decimals": 3
+    },
+    {
+      "id": "AGV02_Position_Y",
+      "name": "AGV-02/Position/Y",
+      "dataType": "float64",
+      "generator": {
+        "type": "sine",
+        "min": 0,
+        "max": 30,
+        "periodS": 300,
+        "phaseDeg": 180
+      },
+      "address": {
+        "device": "AGV-02",
+        "metric": "Position/Y"
+      },
+      "unit": "m",
+      "decimals": 3
+    },
+    {
+      "id": "AGV02_Position_Theta",
+      "name": "AGV-02/Position/Theta",
+      "dataType": "float64",
+      "generator": {
+        "type": "ramp",
+        "min": -3.14159,
+        "max": 3.14159,
+        "periodS": 300
+      },
+      "address": {
+        "device": "AGV-02",
+        "metric": "Position/Theta"
+      },
+      "unit": "rad",
+      "decimals": 3
+    },
+    {
+      "id": "AGV02_Paused",
+      "name": "AGV-02/Paused",
+      "dataType": "bool",
+      "generator": {
+        "type": "manual",
+        "value": false
+      },
+      "address": {
+        "device": "AGV-02",
+        "metric": "Paused"
+      },
+      "writable": true
+    },
+    {
+      "id": "AGV02_Driving",
+      "name": "AGV-02/Driving",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "state == 'Production' && !AGV02_Paused && !AGV02_Battery_Charging"
+      },
+      "address": {
+        "device": "AGV-02",
+        "metric": "Driving"
+      }
+    },
+    {
+      "id": "AGV02_Velocity",
+      "name": "AGV-02/Velocity",
+      "dataType": "float32",
+      "generator": {
+        "type": "expr",
+        "expr": "AGV02_Driving ? 1.2 : 0"
+      },
+      "address": {
+        "device": "AGV-02",
+        "metric": "Velocity"
+      },
+      "unit": "m/s",
+      "decimals": 2,
+      "noise": {
+        "sigma": 0.03
+      }
+    },
+    {
+      "id": "AGV02_OperatingMode",
+      "name": "AGV-02/OperatingMode",
+      "dataType": "string",
+      "generator": {
+        "type": "constant",
+        "value": "AUTOMATIC"
+      },
+      "address": {
+        "device": "AGV-02",
+        "metric": "OperatingMode"
+      },
+      "writable": true
+    },
+    {
+      "id": "AGV02_OrderId",
+      "name": "AGV-02/OrderId",
+      "dataType": "string",
+      "generator": {
+        "type": "manual",
+        "value": "ORD-1002"
+      },
+      "address": {
+        "device": "AGV-02",
+        "metric": "OrderId"
+      },
+      "writable": true
+    },
+    {
+      "id": "AGV02_LastNodeId",
+      "name": "AGV-02/LastNodeId",
+      "dataType": "string",
+      "generator": {
+        "type": "steps",
+        "values": [
+          "N1",
+          "N2",
+          "N3",
+          "N4",
+          "N5",
+          "N6",
+          "N7",
+          "N8"
+        ],
+        "dwellS": 35
+      },
+      "address": {
+        "device": "AGV-02",
+        "metric": "LastNodeId"
+      }
+    },
+    {
+      "id": "AGV02_Error_Code",
+      "name": "AGV-02/Error/Code",
+      "dataType": "int32",
+      "generator": {
+        "type": "constant",
+        "value": 0
+      },
+      "address": {
+        "device": "AGV-02",
+        "metric": "Error/Code"
+      },
+      "writable": true
+    },
+    {
+      "id": "CMP01_Running",
+      "name": "CMP-01/Running",
+      "dataType": "bool",
+      "generator": {
+        "type": "expr",
+        "expr": "state == 'Production' || state == 'Break'"
+      },
+      "address": {
+        "device": "CMP-01",
+        "metric": "Running"
+      }
+    },
+    {
+      "id": "CMP01_Loaded",
+      "name": "CMP-01/Loaded",
+      "dataType": "bool",
+      "generator": {
+        "type": "square",
+        "low": false,
+        "high": true,
+        "periodS": 90,
+        "duty": 0.65
+      },
+      "address": {
+        "device": "CMP-01",
+        "metric": "Loaded"
+      }
+    },
+    {
+      "id": "CMP01_Setpoint",
+      "name": "CMP-01/Setpoint",
+      "dataType": "float32",
+      "generator": {
+        "type": "manual",
+        "value": 7
+      },
+      "address": {
+        "device": "CMP-01",
+        "metric": "Setpoint"
+      },
+      "writable": true,
+      "unit": "bar",
+      "range": {
+        "min": 5,
+        "max": 9
+      }
+    },
+    {
+      "id": "CMP01_DischargePressure",
+      "name": "CMP-01/DischargePressure",
+      "dataType": "float32",
+      "generator": {
+        "type": "expr",
+        "expr": "CMP01_Running ? CMP01_Setpoint + (CMP01_Loaded ? -0.2 : 0.3) : 0"
+      },
+      "address": {
+        "device": "CMP-01",
+        "metric": "DischargePressure"
+      },
+      "unit": "bar",
+      "decimals": 2,
+      "noise": {
+        "sigma": 0.04
+      },
+      "alarms": [
+        {
+          "type": "lo",
+          "limit": 6.2,
+          "deadband": 0.1,
+          "delayS": 5,
+          "text": "Compressed air pressure low",
+          "code": "CMP-01-P-LO"
+        }
+      ]
+    },
+    {
+      "id": "CMP01_DischargeTemperature",
+      "name": "CMP-01/DischargeTemperature",
+      "dataType": "float32",
+      "generator": {
+        "type": "walk",
+        "min": 77,
+        "max": 93,
+        "mean": 85,
+        "stepSigma": 0.2,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "CMP-01",
+        "metric": "DischargeTemperature"
+      },
+      "unit": "degC",
+      "decimals": 1,
+      "alarms": [
+        {
+          "type": "hi",
+          "limit": 100,
+          "text": "Compressor discharge temperature high",
+          "code": "CMP-01-T-HI"
+        }
+      ]
+    },
+    {
+      "id": "CMP01_MotorCurrent",
+      "name": "CMP-01/MotorCurrent",
+      "dataType": "float32",
+      "generator": {
+        "type": "expr",
+        "expr": "CMP01_Running ? (CMP01_Loaded ? 160 : 62) : 0"
+      },
+      "address": {
+        "device": "CMP-01",
+        "metric": "MotorCurrent"
+      },
+      "unit": "A",
+      "decimals": 1,
+      "noise": {
+        "sigma": 1.5
+      }
+    },
+    {
+      "id": "CMP01_Power",
+      "name": "CMP-01/Power",
+      "dataType": "float32",
+      "generator": {
+        "type": "follow",
+        "tag": "CMP01_MotorCurrent",
+        "gain": 0.62,
+        "tauS": 3
+      },
+      "address": {
+        "device": "CMP-01",
+        "metric": "Power"
+      },
+      "unit": "kW",
+      "decimals": 1
+    },
+    {
+      "id": "CMP01_FlowRate",
+      "name": "CMP-01/FlowRate",
+      "dataType": "float32",
+      "generator": {
+        "type": "expr",
+        "expr": "CMP01_Loaded ? 16.5 : 0"
+      },
+      "address": {
+        "device": "CMP-01",
+        "metric": "FlowRate"
+      },
+      "unit": "m3/min",
+      "decimals": 2,
+      "noise": {
+        "sigma": 0.15
+      }
+    },
+    {
+      "id": "CMP01_RunHours",
+      "name": "CMP-01/RunHours",
+      "dataType": "uint32",
+      "generator": {
+        "type": "counter",
+        "start": 18250,
+        "ratePerS": 0.0002777777777777778,
+        "when": "CMP01_Running"
+      },
+      "address": {
+        "device": "CMP-01",
+        "metric": "RunHours"
+      },
+      "unit": "h"
+    },
+    {
+      "id": "CMP01_LoadHours",
+      "name": "CMP-01/LoadHours",
+      "dataType": "uint32",
+      "generator": {
+        "type": "counter",
+        "start": 11870,
+        "ratePerS": 0.0002777777777777778,
+        "when": "CMP01_Loaded"
+      },
+      "address": {
+        "device": "CMP-01",
+        "metric": "LoadHours"
+      },
+      "unit": "h"
+    },
+    {
+      "id": "EM01_Voltage_L1N",
+      "name": "EM-01/Voltage/L1N",
+      "dataType": "float32",
+      "generator": {
+        "type": "walk",
+        "min": 224,
+        "max": 236,
+        "mean": 230,
+        "stepSigma": 0.3,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "EM-01",
+        "metric": "Voltage/L1N"
+      },
+      "unit": "V",
+      "decimals": 1
+    },
+    {
+      "id": "EM01_Voltage_L2N",
+      "name": "EM-01/Voltage/L2N",
+      "dataType": "float32",
+      "generator": {
+        "type": "walk",
+        "min": 224,
+        "max": 236,
+        "mean": 230,
+        "stepSigma": 0.3,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "EM-01",
+        "metric": "Voltage/L2N"
+      },
+      "unit": "V",
+      "decimals": 1
+    },
+    {
+      "id": "EM01_Voltage_L3N",
+      "name": "EM-01/Voltage/L3N",
+      "dataType": "float32",
+      "generator": {
+        "type": "walk",
+        "min": 224,
+        "max": 236,
+        "mean": 230,
+        "stepSigma": 0.3,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "EM-01",
+        "metric": "Voltage/L3N"
+      },
+      "unit": "V",
+      "decimals": 1
+    },
+    {
+      "id": "EM01_Current_L1",
+      "name": "EM-01/Current/L1",
+      "dataType": "float32",
+      "generator": {
+        "type": "walk",
+        "min": 200,
+        "max": 320,
+        "mean": 260,
+        "stepSigma": 2,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "EM-01",
+        "metric": "Current/L1"
+      },
+      "unit": "A",
+      "decimals": 1
+    },
+    {
+      "id": "EM01_Current_L2",
+      "name": "EM-01/Current/L2",
+      "dataType": "float32",
+      "generator": {
+        "type": "walk",
+        "min": 200,
+        "max": 320,
+        "mean": 260,
+        "stepSigma": 2,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "EM-01",
+        "metric": "Current/L2"
+      },
+      "unit": "A",
+      "decimals": 1
+    },
+    {
+      "id": "EM01_Current_L3",
+      "name": "EM-01/Current/L3",
+      "dataType": "float32",
+      "generator": {
+        "type": "walk",
+        "min": 200,
+        "max": 320,
+        "mean": 260,
+        "stepSigma": 2,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "EM-01",
+        "metric": "Current/L3"
+      },
+      "unit": "A",
+      "decimals": 1
+    },
+    {
+      "id": "EM01_Power_ActiveTotal",
+      "name": "EM-01/Power/ActiveTotal",
+      "dataType": "float32",
+      "generator": {
+        "type": "expr",
+        "expr": "(EM01_Current_L1 + EM01_Current_L2 + EM01_Current_L3) * 0.23 * 0.92"
+      },
+      "address": {
+        "device": "EM-01",
+        "metric": "Power/ActiveTotal"
+      },
+      "unit": "kW",
+      "decimals": 1
+    },
+    {
+      "id": "EM01_PowerFactor_Total",
+      "name": "EM-01/PowerFactor/Total",
+      "dataType": "float32",
+      "generator": {
+        "type": "walk",
+        "min": 0.88,
+        "max": 0.9600000000000001,
+        "mean": 0.92,
+        "stepSigma": 0.002,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "EM-01",
+        "metric": "PowerFactor/Total"
+      },
+      "decimals": 3
+    },
+    {
+      "id": "EM01_Frequency",
+      "name": "EM-01/Frequency",
+      "dataType": "float32",
+      "generator": {
+        "type": "walk",
+        "min": 49.92,
+        "max": 50.08,
+        "mean": 50,
+        "stepSigma": 0.004,
+        "revert": 0.05
+      },
+      "address": {
+        "device": "EM-01",
+        "metric": "Frequency"
+      },
+      "unit": "Hz",
+      "decimals": 3
+    },
+    {
+      "id": "EM01_Energy_ActiveImport",
+      "name": "EM-01/Energy/ActiveImport",
+      "dataType": "uint64",
+      "generator": {
+        "type": "counter",
+        "start": 4815162,
+        "ratePerS": 0.05
+      },
+      "address": {
+        "device": "EM-01",
+        "metric": "Energy/ActiveImport"
+      },
+      "unit": "kWh"
+    },
+    {
+      "id": "Sim_SeqGap",
+      "name": "Sim_SeqGap",
+      "description": "Skip this many Sparkplug seq numbers on the next DATA (host should request a rebirth)",
+      "dataType": "uint8",
+      "writable": true,
+      "generator": {
+        "type": "manual",
+        "value": 0
+      },
+      "address": {
+        "control": "Sim_SeqGap"
+      }
+    },
+    {
+      "id": "Sim_IgnoreRebirth",
+      "name": "Sim_IgnoreRebirth",
+      "description": "While true, NCMD Node Control/Rebirth is ignored",
+      "dataType": "bool",
+      "writable": true,
+      "generator": {
+        "type": "manual",
+        "value": false
+      },
+      "address": {
+        "control": "Sim_IgnoreRebirth"
+      }
+    },
+    {
+      "id": "Sim_HistoricalBurst",
+      "name": "Sim_HistoricalBurst",
+      "description": "Send this many is_historical DDATA back-fill points per device, once",
+      "dataType": "uint16",
+      "writable": true,
+      "generator": {
+        "type": "manual",
+        "value": 0
+      },
+      "address": {
+        "control": "Sim_HistoricalBurst"
+      }
+    },
+    {
+      "id": "Sim_ReconnectStorm",
+      "name": "Sim_ReconnectStorm",
+      "description": "Drop and reconnect every session this many times (bdSeq goes up each time)",
+      "dataType": "uint8",
+      "writable": true,
+      "generator": {
+        "type": "manual",
+        "value": 0
+      },
+      "address": {
+        "control": "Sim_ReconnectStorm"
+      }
+    },
+    {
+      "id": "Sim_RetainedFlood",
+      "name": "Sim_RetainedFlood",
+      "description": "Publish this many retained topics under the first UNS device /_flood",
+      "dataType": "uint32",
+      "writable": true,
+      "generator": {
+        "type": "manual",
+        "value": 0
+      },
+      "address": {
+        "control": "Sim_RetainedFlood"
+      }
+    },
+    {
+      "id": "Sim_RetainedClear",
+      "name": "Sim_RetainedClear",
+      "description": "Clear the flood topics with empty retained messages",
+      "dataType": "bool",
+      "writable": true,
+      "generator": {
+        "type": "manual",
+        "value": false
+      },
+      "address": {
+        "control": "Sim_RetainedClear"
+      }
+    },
+    {
+      "id": "Sim_SessionTakeover",
+      "name": "Sim_SessionTakeover",
+      "description": "Open a second session per edge node with the same client id (old Will arrives after the new NBIRTH)",
+      "dataType": "bool",
+      "writable": true,
+      "generator": {
+        "type": "manual",
+        "value": false
+      },
+      "address": {
+        "control": "Sim_SessionTakeover"
+      }
+    },
+    {
+      "id": "Sim_DeviceOffline",
+      "name": "Sim_DeviceOffline",
+      "description": "Device id to take offline (DDEATH + UNS _status offline); empty = all online",
+      "dataType": "string",
+      "writable": true,
+      "generator": {
+        "type": "manual",
+        "value": ""
+      },
+      "address": {
+        "control": "Sim_DeviceOffline"
+      }
+    }
+  ],
+  "alarms": [
+    {
+      "id": "AIR_LOW",
+      "code": "UTIL-001",
+      "text": "Plant air header pressure low",
+      "severity": 700,
+      "category": "utility"
+    },
+    {
+      "id": "POWER_DIP",
+      "code": "UTIL-002",
+      "text": "Supply voltage dip detected",
+      "severity": 600,
+      "category": "utility"
+    },
+    {
+      "id": "FIRE_ALARM",
+      "code": "SAFE-001",
+      "text": "Fire alarm: evacuate hall 1",
+      "severity": 1000,
+      "category": "safety"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "edge-crash",
+      "name": "Edge gateways crash",
+      "description": "Every connection drops without DISCONNECT for 30 s: the broker publishes the Wills (NDEATH, UNS offline, VDA CONNECTIONBROKEN), then sessions come back with a new bdSeq.",
+      "steps": [
+        {
+          "atS": 0,
+          "action": "fault",
+          "fault": {
+            "target": "device",
+            "type": "commLoss",
+            "durationS": 30
+          }
+        }
+      ]
+    },
+    {
+      "id": "flapping-network",
+      "name": "Flapping network",
+      "description": "2 minutes of 20 s up / 5 s down.",
+      "steps": [
+        {
+          "atS": 0,
+          "action": "fault",
+          "fault": {
+            "target": "device",
+            "type": "flap",
+            "params": {
+              "upS": 20,
+              "downS": 5
+            },
+            "durationS": 120
+          }
+        }
+      ]
+    },
+    {
+      "id": "seq-gap",
+      "name": "Sparkplug seq gap",
+      "description": "Skips 3 seq numbers once; a host should request a rebirth after its reorder timeout.",
+      "steps": [
+        {
+          "atS": 0,
+          "action": "write",
+          "tag": "Sim_SeqGap",
+          "value": 3
+        }
+      ]
+    },
+    {
+      "id": "ignore-rebirth",
+      "name": "Ignore rebirth requests",
+      "description": "For 2 minutes, NCMD Rebirth is ignored (watch the host keep asking).",
+      "steps": [
+        {
+          "atS": 0,
+          "action": "write",
+          "tag": "Sim_IgnoreRebirth",
+          "value": true
+        },
+        {
+          "atS": 120,
+          "action": "write",
+          "tag": "Sim_IgnoreRebirth",
+          "value": false
+        }
+      ]
+    },
+    {
+      "id": "historical-burst",
+      "name": "Store-and-forward back-fill",
+      "description": "Each device sends 6 historical DDATA points (is_historical = true).",
+      "steps": [
+        {
+          "atS": 0,
+          "action": "write",
+          "tag": "Sim_HistoricalBurst",
+          "value": 6
+        }
+      ]
+    },
+    {
+      "id": "reconnect-storm",
+      "name": "Reconnect storm",
+      "description": "Every session drops and reconnects 5 times in a row.",
+      "steps": [
+        {
+          "atS": 0,
+          "action": "write",
+          "tag": "Sim_ReconnectStorm",
+          "value": 5
+        }
+      ]
+    },
+    {
+      "id": "session-takeover",
+      "name": "Session takeover",
+      "description": "A second session per edge node with the same client id: hosts must ignore the old NDEATH.",
+      "steps": [
+        {
+          "atS": 0,
+          "action": "write",
+          "tag": "Sim_SessionTakeover",
+          "value": true
+        }
+      ]
+    },
+    {
+      "id": "retained-flood",
+      "name": "Retained flood",
+      "description": "2000 retained topics, cleared after a minute.",
+      "steps": [
+        {
+          "atS": 0,
+          "action": "write",
+          "tag": "Sim_RetainedFlood",
+          "value": 2000
+        },
+        {
+          "atS": 60,
+          "action": "write",
+          "tag": "Sim_RetainedClear",
+          "value": true
+        }
+      ]
+    },
+    {
+      "id": "imm-02-offline",
+      "name": "IMM-02 loses power",
+      "description": "DDEATH for IMM-02 (gateway stays up) for one minute.",
+      "steps": [
+        {
+          "atS": 0,
+          "action": "write",
+          "tag": "Sim_DeviceOffline",
+          "value": "IMM-02"
+        },
+        {
+          "atS": 60,
+          "action": "write",
+          "tag": "Sim_DeviceOffline",
+          "value": ""
+        }
+      ]
+    },
+    {
+      "id": "stale-data",
+      "name": "Stale data",
+      "description": "Sessions stay up but values freeze for a minute (timestamps stop moving).",
+      "steps": [
+        {
+          "atS": 0,
+          "action": "stop"
+        },
+        {
+          "atS": 60,
+          "action": "run"
+        }
+      ]
+    },
+    {
+      "id": "garbled-payloads",
+      "name": "Malformed payloads",
+      "description": "20 % of messages are truncated protobuf / invalid JSON for a minute.",
+      "steps": [
+        {
+          "atS": 0,
+          "action": "fault",
+          "fault": {
+            "target": "device",
+            "type": "protocolError",
+            "params": {
+              "rate": 0.2
+            },
+            "durationS": 60
+          }
+        }
+      ]
+    },
+    {
+      "id": "imm-03-overheat",
+      "name": "IMM-03 barrel overheats",
+      "description": "Zone 1 drifts up until the high alarm, then recovers.",
+      "steps": [
+        {
+          "atS": 0,
+          "action": "fault",
+          "fault": {
+            "target": "IMM03_InjectionUnit_1_TemperatureZone_1_Actual",
+            "type": "drift",
+            "params": {
+              "ratePerS": 0.3
+            },
+            "durationS": 120
+          }
+        }
+      ]
+    }
+  ],
+  "randomFaults": [
+    {
+      "target": "device",
+      "type": "commLoss",
+      "params": {},
+      "mtbfS": 14400,
+      "durationS": {
+        "min": 10,
+        "max": 60
+      },
+      "enabled": false
+    }
+  ],
+  "settings": {
+    "publishIntervalMs": 10000,
+    "publishMode": "all",
+    "mqttVersion": 4,
+    "groupId": "",
+    "defaultEdgeNode": "Factory-GW",
+    "defaultStyles": [
+      "sparkplug",
+      "uns"
+    ],
+    "aliases": true,
+    "primaryHostId": "",
+    "legacyState": false,
+    "unsPrefix": "acme/detroit",
+    "unsEnvelope": "envelope",
+    "unsTimestamp": "ms",
+    "vdaManufacturer": "ACME-AGV",
+    "reconnectDelayMs": 2000,
+    "devices": {
+      "IMM-01": {
+        "edgeNode": "Molding-GW",
+        "styles": [
+          "sparkplug",
+          "uns"
+        ],
+        "unsPath": "molding/line1/imm-01",
+        "template": {
+          "name": "IMM",
+          "metric": "Summary",
+          "members": [
+            "MachineStatus/MachineMode",
+            "Cycle/CycleTime",
+            "Job/GoodParts",
+            "Job/BadParts",
+            "Machine/MachineCycleCounter"
+          ]
+        },
+        "dataset": {
+          "metric": "Cycle/History",
+          "counter": "Machine/MachineCycleCounter",
+          "columns": [
+            "Cycle/CycleTime",
+            "InjectionUnit_1/CushionStroke"
+          ],
+          "rows": 10
+        }
+      },
+      "IMM-02": {
+        "edgeNode": "Molding-GW",
+        "styles": [
+          "sparkplug",
+          "uns"
+        ],
+        "unsPath": "molding/line1/imm-02",
+        "template": {
+          "name": "IMM",
+          "metric": "Summary",
+          "members": [
+            "MachineStatus/MachineMode",
+            "Cycle/CycleTime",
+            "Job/GoodParts",
+            "Job/BadParts",
+            "Machine/MachineCycleCounter"
+          ]
+        },
+        "dataset": {
+          "metric": "Cycle/History",
+          "counter": "Machine/MachineCycleCounter",
+          "columns": [
+            "Cycle/CycleTime",
+            "InjectionUnit_1/CushionStroke"
+          ],
+          "rows": 10
+        }
+      },
+      "IMM-03": {
+        "edgeNode": "Molding-GW",
+        "styles": [
+          "sparkplug",
+          "uns"
+        ],
+        "unsPath": "molding/line2/imm-03",
+        "template": {
+          "name": "IMM",
+          "metric": "Summary",
+          "members": [
+            "MachineStatus/MachineMode",
+            "Cycle/CycleTime",
+            "Job/GoodParts",
+            "Job/BadParts",
+            "Machine/MachineCycleCounter"
+          ]
+        },
+        "dataset": {
+          "metric": "Cycle/History",
+          "counter": "Machine/MachineCycleCounter",
+          "columns": [
+            "Cycle/CycleTime",
+            "InjectionUnit_1/CushionStroke"
+          ],
+          "rows": 10
+        }
+      },
+      "IMM-04": {
+        "edgeNode": "Molding-GW",
+        "styles": [
+          "sparkplug",
+          "uns"
+        ],
+        "unsPath": "molding/line2/imm-04",
+        "template": {
+          "name": "IMM",
+          "metric": "Summary",
+          "members": [
+            "MachineStatus/MachineMode",
+            "Cycle/CycleTime",
+            "Job/GoodParts",
+            "Job/BadParts",
+            "Machine/MachineCycleCounter"
+          ]
+        },
+        "dataset": {
+          "metric": "Cycle/History",
+          "counter": "Machine/MachineCycleCounter",
+          "columns": [
+            "Cycle/CycleTime",
+            "InjectionUnit_1/CushionStroke"
+          ],
+          "rows": 10
+        }
+      },
+      "ASM-01": {
+        "edgeNode": "Assembly-GW",
+        "styles": [
+          "sparkplug",
+          "uns"
+        ],
+        "unsPath": "assembly/line1/asm-01"
+      },
+      "ASM-02": {
+        "edgeNode": "Assembly-GW",
+        "styles": [
+          "sparkplug",
+          "uns"
+        ],
+        "unsPath": "assembly/line1/asm-02"
+      },
+      "AGV-01": {
+        "edgeNode": "Logistics-GW",
+        "styles": [
+          "sparkplug",
+          "uns",
+          "vda5050"
+        ],
+        "unsPath": "logistics/agv-01",
+        "vda": {
+          "serialNumber": "AGV-01",
+          "mapId": "hall-1"
+        }
+      },
+      "AGV-02": {
+        "edgeNode": "Logistics-GW",
+        "styles": [
+          "sparkplug",
+          "uns",
+          "vda5050"
+        ],
+        "unsPath": "logistics/agv-02",
+        "vda": {
+          "serialNumber": "AGV-02",
+          "mapId": "hall-1"
+        }
+      },
+      "CMP-01": {
+        "edgeNode": "Utilities-GW",
+        "styles": [
+          "sparkplug",
+          "uns"
+        ],
+        "unsPath": "utilities/compressor-01"
+      },
+      "EM-01": {
+        "edgeNode": "Utilities-GW",
+        "styles": [
+          "sparkplug",
+          "uns"
+        ],
+        "unsPath": "utilities/energy-meter-01"
+      }
+    },
+    "bdSeq": {}
+  }
+}

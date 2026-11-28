@@ -1,52 +1,76 @@
 /*
- * Entry point. Copy this file into a new app and change: app id/title/protocol, defaultPreset,
- * validateAddress, meta (address + identity fields the UI shows, endpoints) and the server import.
+ * MQTT factory simulator: a factory of devices publishing Sparkplug B 3.0, plain-JSON UNS and
+ * VDA 5050 to an MQTT broker (Mosquitto in compose, or any broker via BROKER_URL / the brokerUrl setting).
+ * See ../README.md and PROTOCOL.md.
  */
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { startSim } from '@plant-sim/sim-core';
-import { startServer } from './server/index.mjs';
+import { startServer, validateAddress, validateSettings, CONTROLS, ENVELOPES } from './server/index.mjs';
 
 const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-const PROTOCOL_PORT = +(process.env.PROTOCOL_PORT || 7000);
-const ADVERTISE = process.env.ADVERTISE_HOST || 'localhost';
+const BROKER = process.env.BROKER_URL || 'mqtt://localhost:1883';
 
 export const meta = {
-  /* address fields shown in the tag editor; the values land in tag.address */
   addressFields: [
-    { key: 'path', label: 'Path', type: 'text', placeholder: 'Area/Signal', hint: 'Where the protocol exposes the tag' }
+    { key: 'device', label: 'Device', type: 'text', placeholder: 'IMM-01', hint: 'Sparkplug device_id and UNS device; letters, digits, _ and -' },
+    { key: 'metric', label: 'Metric', type: 'text', placeholder: 'Cycle/CycleTime', hint: 'Sparkplug metric name / UNS topic below the device; / makes folders' },
+    { key: 'control', label: 'Scenario control (instead of device)', type: 'select', options: CONTROLS, mono: true, hint: 'Leave empty for a device metric' }
   ],
-  /* identity fields shown on the Device page; the values land in device.identity */
   identityFields: [
-    { key: 'vendor', label: 'Vendor', type: 'text' },
-    { key: 'model', label: 'Model', type: 'text' },
-    { key: 'serial', label: 'Serial number', type: 'text', mono: true },
-    { key: 'firmware', label: 'Firmware', type: 'text', mono: true }
+    { key: 'vendor', label: 'Hardware make (NBIRTH)', type: 'text' },
+    { key: 'model', label: 'Hardware model (NBIRTH)', type: 'text' },
+    { key: 'softwareVersion', label: 'Software version (NBIRTH)', type: 'text', mono: true }
   ],
-  endpoints: () => [{ label: 'MQTT', url: `tcp://${ADVERTISE}:${PROTOCOL_PORT}` }],
-  notes: 'Template protocol: one command per line: READ <tag>, WRITE <tag> <json>, LIST, IDENT.'
+  settingsFields: [
+    { key: 'brokerUrl', label: 'Broker URL', type: 'text', mono: true, hint: 'Empty = BROKER_URL (' + BROKER + ')' },
+    { key: 'username', label: 'Username', type: 'text' },
+    { key: 'password', label: 'Password', type: 'text', hint: 'Test credentials only; saved in the config' },
+    { key: 'mqttVersion', label: 'MQTT version', type: 'select', options: [{ value: 4, label: '3.1.1' }, { value: 5, label: '5.0' }] },
+    { key: 'publishIntervalMs', label: 'Publish interval (ms)', type: 'number', hint: 'Every device publishes every metric this often' },
+    { key: 'publishMode', label: 'Publish', type: 'select', options: [{ value: 'all', label: 'All metrics every interval' }, { value: 'changed', label: 'Only changed (report by exception)' }] },
+    { key: 'groupId', label: 'Sparkplug group_id', type: 'text', mono: true, hint: 'Empty = the device name' },
+    { key: 'defaultEdgeNode', label: 'Default edge node', type: 'text', mono: true },
+    { key: 'aliases', label: 'Sparkplug metric aliases', type: 'bool' },
+    { key: 'primaryHostId', label: 'Primary host id', type: 'text', mono: true, hint: 'Wait for spBv1.0/STATE/<id> online before births; empty = off' },
+    { key: 'legacyState', label: 'Also listen to 2.2 STATE/<id>', type: 'bool' },
+    { key: 'unsPrefix', label: 'UNS topic prefix', type: 'text', mono: true },
+    { key: 'unsEnvelope', label: 'UNS payload', type: 'select', options: ENVELOPES },
+    { key: 'unsTimestamp', label: 'UNS timestamp', type: 'select', options: [{ value: 'ms', label: 'epoch ms' }, { value: 'iso', label: 'ISO 8601' }] },
+    { key: 'vdaManufacturer', label: 'VDA 5050 manufacturer', type: 'text', mono: true },
+    { key: 'reconnectDelayMs', label: 'Reconnect delay (ms)', type: 'number' }
+  ],
+  endpoints: sim => {
+    const s = sim.cfg.settings || {};
+    const url = s.brokerUrl || BROKER;
+    const group = String(s.groupId || sim.cfg.device.name).replace(/[^A-Za-z0-9_-]+/g, '-');
+    return [
+      { label: 'Broker', url },
+      { label: 'Sparkplug', url: `spBv1.0/${group}/#` },
+      { label: 'UNS', url: `${s.unsPrefix || 'acme/detroit'}/#` },
+      { label: 'VDA 5050', url: `${s.vdaInterface || 'uagv'}/${s.vdaMajor || 'v2'}/#` }
+    ];
+  },
+  notes: 'A publisher, not a server: point a Sparkplug host or MQTT client at the broker above. Per-device options (styles, edge node, UNS path, envelope, template, dataset, VDA serial) are in the settings JSON under "devices".'
 };
-
-/* The protocol's own address rules. Return a list of problems (empty = valid). */
-export function validateAddress(tag) {
-  const p = tag.address?.path;
-  if (p !== undefined && typeof p !== 'string') { return ['path must be a string']; }
-  return [];
-}
 
 export async function main(overrides = {}) {
   const ctx = await startSim({
     app: { id: 'mqtt-factory', title: 'MQTT factory simulator', protocol: 'MQTT', version: pkg.version },
     appDir: new URL('..', import.meta.url),
-    defaultPreset: 'example-device',
+    defaultPreset: 'factory-10',
     validateAddress,
+    validateSettings,
     meta,
     ...overrides
   });
-  const server = await startServer(ctx.sim, { port: overrides.protocolPort ?? PROTOCOL_PORT });
-  return { ...ctx, server };
+  const server = await startServer(ctx.sim, { brokerUrl: overrides.brokerUrl });
+  const shutdown = ctx.shutdown;
+  return { ...ctx, server, shutdown: async () => { await server.stop(); await shutdown(); } };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  main().catch(e => { console.error(e); process.exit(1); });
+  main().then(ctx => {
+    for (const s of ['SIGINT', 'SIGTERM']) { process.prependListener(s, () => { ctx.server.stop().catch(() => {}); }); }
+  }).catch(e => { console.error(e); process.exit(1); });
 }
