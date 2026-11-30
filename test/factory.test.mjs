@@ -160,7 +160,10 @@ test('DCMD by alias writes the tag; the next DDATA carries it', async () => {
   const from = msgs.length;
   await host.publishAsync('spBv1.0/ACME-Detroit/DCMD/Assembly-GW/ASM-02', encode({ timestamp: Date.now(), metrics: [{ alias: ms.alias, datatype: DT.Float, float_value: 9.5 }] }));
   await waitFor(() => sim.get('ASM02_MachSpeed').value === 9.5, 2000);
-  const { m } = await waitFor(x => x.topic === 'spBv1.0/ACME-Detroit/DDATA/Assembly-GW/ASM-02', 2000, from);
+  /* a DDATA published just before the write landed (old speed) can still arrive after it, so wait for one that carries
+     the new value rather than taking the first one */
+  const carries = x => x.topic === 'spBv1.0/ACME-Detroit/DDATA/Assembly-GW/ASM-02' && (dec(x).metrics.find(y => y.alias === ms.alias) || {}).float_value === 9.5;
+  const { m } = await waitFor(carries, 2000, from);
   assert.equal(dec(m).metrics.find(x => x.alias === ms.alias).float_value, 9.5);
 });
 
