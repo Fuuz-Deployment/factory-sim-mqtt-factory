@@ -78,9 +78,11 @@ test('session takeover: the new NBIRTH has bdSeq + 1 and the old session\'s NDEA
   const before = sim.cfg.settings.bdSeq['Utilities-GW'];
   const from = msgs.length;
   sim.write('Sim_SessionTakeover', true, 'ui');
-  const { m } = await waitFor(x => x.topic === 'spBv1.0/ACME-Detroit/NBIRTH/Utilities-GW', 4000, from);
+  /* wait for the takeover's own NBIRTH / NDEATH: one from just before the write (an earlier rebirth) can still
+     arrive after it, so match on bdSeq instead of taking the first of each */
+  const { m } = await waitFor(x => x.topic === 'spBv1.0/ACME-Detroit/NBIRTH/Utilities-GW' && bdSeqOf(x) === (before + 1) % 256, 4000, from);
   assert.equal(bdSeqOf(m), (before + 1) % 256);
-  const { m: d } = await waitFor(x => x.topic === 'spBv1.0/ACME-Detroit/NDEATH/Utilities-GW', 4000, from);
+  const { m: d } = await waitFor(x => x.topic === 'spBv1.0/ACME-Detroit/NDEATH/Utilities-GW' && bdSeqOf(x) === before, 4000, from);
   assert.equal(bdSeqOf(d), before, 'old Will: hosts must ignore it because its bdSeq is not the current one');
   assert.equal(sim.get('Sim_SessionTakeover').value, false);
 });
