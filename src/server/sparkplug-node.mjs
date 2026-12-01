@@ -97,7 +97,8 @@ export class SparkplugNode {
         metrics: members.map(t => { const v = this.sim.get(t.id); return setValue({ name: t.address.metric, timestamp: v.ts, datatype: datatypeOf(t) }, datatypeOf(t), v.value); })
       } };
       const alias = this._alias(d.id, tpl.metric || 'Summary');
-      if (birth || alias === undefined) { m.name = tpl.metric || 'Summary'; } else { delete m.datatype; }
+      if (birth || alias === undefined) { m.name = tpl.metric || 'Summary'; }
+      if (!birth) { delete m.datatype; }   /* tck-id-payloads-metric-datatype-not-req: no datatype in DATA */
       if (alias !== undefined) { m.alias = alias; }
       out.push(m);
     }
@@ -111,7 +112,8 @@ export class SparkplugNode {
         rows: rows.map(r => ({ elements: [{ long_value: r[0] }, ...r.slice(1).map(x => ({ double_value: +x || 0 }))] }))
       } };
       const alias = this._alias(d.id, ds.metric);
-      if (birth || alias === undefined) { m.name = ds.metric; } else { delete m.datatype; }
+      if (birth || alias === undefined) { m.name = ds.metric; }
+      if (!birth) { delete m.datatype; }
       if (alias !== undefined) { m.alias = alias; }
       out.push(m);
     }
@@ -187,6 +189,8 @@ export class SparkplugNode {
     if (gap > 0) { this.seq = (this.seq + gap) % 256; this.conn.log('info', `seq gap of ${gap} injected on ${this.edgeNode}`); }
     const onlyChanged = this.f.settings().publishMode === 'changed';
     for (const d of this.devices()) {
+      /* tck-id-operational-behavior-data-commands-rebirth-action-1: a Rebirth request arriving mid-cycle stops DATA at once */
+      if (!this.born) { return; }
       if (this.offline.has(d.id)) { continue; }
       let metrics = this.deviceMetrics(d, false);
       if (onlyChanged) { const ch = this.f.changedSince(d.id); metrics = metrics.filter((m, i) => i >= d.tags.length || ch.has(d.tags[i].id)); if (!metrics.length) { continue; } }
@@ -199,8 +203,10 @@ export class SparkplugNode {
     if (!this.born) { return; }
     const step = +this.f.settings().publishIntervalMs || 10000;
     for (const d of this.devices()) {
+      if (this.offline.has(d.id)) { continue; }   /* no DDATA after a DDEATH (tck-id-payloads-ddata-order) */
       for (let k = n; k >= 1; k--) {
-        const metrics = this.deviceMetrics(d, false).filter(m => m.datatype !== DT.Template && m.dataset_value === undefined)
+        if (!this.born) { return; }
+        const metrics = this.deviceMetrics(d, false).filter(m => m.template_value === undefined && m.dataset_value === undefined)
           .map(m => ({ ...m, timestamp: Date.now() - k * step, is_historical: true }));
         await this._pub('DDATA', d.id, { timestamp: Date.now(), seq: this.nextSeq(), metrics });
       }
@@ -230,7 +236,10 @@ export class SparkplugNode {
       const rb = (msg.metrics || []).find(m => m.name === 'Node Control/Rebirth' && m.boolean_value);
       if (rb) {
         if (this.f.controlValue('Sim_IgnoreRebirth')) { this.conn.log('info', 'rebirth request ignored (Sim_IgnoreRebirth)'); return; }
-        this.birth().catch(e => this.conn.log('error', 'rebirth failed: ' + e.message));
+        /* stop DATA now (a publish cycle in progress checks born per device), then birth in the factory's
+           serial queue so no DATA interleaves with the NBIRTH/DBIRTH sequence (tck-id-…-rebirth-action-1/2) */
+        this.born = false;
+        this.f.serial(() => this.birth()).catch(e => this.conn.log('error', 'rebirth failed: ' + e.message));
       }
       return;
     }
@@ -281,6 +290,9 @@ export class SparkplugNode {
   }
 
   async stop() {
-    await this.conn.end(async c => { await c.publish(this.topic('NDEATH'), this.deathPayload(), { qos: 1 }); });
+    /* NDEATH before DISCONNECT (3.1.1); over 5.0 the DISCONNECT also carries reason 0x04 Disconnect with Will
+       Message (tck-id-payloads-ndeath-will-message-publisher-disconnect-mqtt50) */
+    const v5 = +this.f.settings().mqttVersion === 5;
+    await this.conn.end(async c => { await c.publish(this.topic('NDEATH'), this.deathPayload(), { qos: 1 }); }, v5 ? { reasonCode: 4 } : {});
   }
 }

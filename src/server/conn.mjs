@@ -107,14 +107,14 @@ export class Conn {
     try { c.end(true); } catch { /* already gone */ }
   }
 
-  /* Clean shutdown: `before` publishes the death certificate, then DISCONNECT. */
-  async end(before) {
+  /* Clean shutdown: `before` publishes the death certificate, then DISCONNECT (with `disconnect` packet fields, e.g. a 5.0 reasonCode). */
+  async end(before, disconnect = {}) {
     this.closing = true;
     clearTimeout(this.timer);
     const c = this.client;
     if (!c) { return; }
     if (this.connected && before) { try { await before(this); } catch { /* best effort */ } }
-    await new Promise(r => { try { c.end(false, {}, () => r()); } catch { r(); } setTimeout(r, 1000); });
+    await new Promise(r => { try { c.end(false, disconnect, () => r()); } catch { r(); } setTimeout(r, 1000); });
     this.connected = false;
     this.handle?.close(); this.handle = null;
   }
