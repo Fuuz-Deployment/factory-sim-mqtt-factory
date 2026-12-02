@@ -140,7 +140,7 @@ test('UNS: retained envelope values, online status, a late subscriber gets the c
   assert.equal(j.quality, 'GOOD');
   assert.equal(j.unit, 's');
   assert.ok(Math.abs(j.timestamp - Date.now()) < 60000);
-  assert.equal(got.find(x => x.t.endsWith('/_status')).p, 'online');
+  assert.equal(JSON.parse(got.find(x => x.t.endsWith('/_status')).p).value, 'online', '_status is a JSON envelope');
 });
 
 test('UNS /cmd writes: writable tags change and republish; read-only tags are refused', async () => {
@@ -232,7 +232,7 @@ test('comm loss: Wills fire (NDEATH with the current bdSeq, UNS offline, VDA CON
   const { m } = await waitFor(x => x.topic === 'spBv1.0/ACME-Detroit/NDEATH/Molding-GW', 3000, from);
   assert.equal(metric(dec(m), 'bdSeq').long_value, bd, 'NDEATH bdSeq matches the session');
   assert.equal(dec(m).seq, undefined, 'NDEATH has no seq');
-  await waitFor(x => x.topic === 'acme/detroit/molding/line1/imm-01/_status' && x.payload.toString() === 'offline', 3000, from);
+  await waitFor(x => x.topic === 'acme/detroit/molding/line1/imm-01/_status' && JSON.parse(x.payload.toString()).value === 'offline', 3000, from);
   await waitFor(x => x.topic === 'uagv/v2/ACME-AGV/AGV-02/connection' && JSON.parse(x.payload).connectionState === 'CONNECTIONBROKEN', 3000, from);
   await sleep(600);
   assert.equal(msgs.slice(from).filter(x => x.topic === 'spBv1.0/ACME-Detroit/NBIRTH/Molding-GW').length, 0, 'no reconnect while the link is down');
