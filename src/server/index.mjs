@@ -292,12 +292,12 @@ export class Factory {
         const prev = this.offlineDevice;
         if (prev && prev !== id) {
           for (const n of this.nodes.values()) { await n.setDeviceOffline(prev, false); }
-          const u = this.uns.get(prev); if (u?.conn.connected) { await u.conn.publish(u.base() + '/_status', 'online', { qos: 1, retain: true }); await u.publishAll(); }
+          const u = this.uns.get(prev); if (u?.conn.connected) { await u.conn.publish(u.base() + '/_status', u.status('online'), { qos: 1, retain: true }); await u.publishAll(); }
         }
         this.offlineDevice = id;
         if (id) {
           for (const n of this.nodes.values()) { await n.setDeviceOffline(id, true); }
-          const u = this.uns.get(id); if (u?.conn.connected) { await u.conn.publish(u.base() + '/_status', 'offline', { qos: 1, retain: true }); }
+          const u = this.uns.get(id); if (u?.conn.connected) { await u.conn.publish(u.base() + '/_status', u.status('offline'), { qos: 1, retain: true }); }
         }
         break;
       }

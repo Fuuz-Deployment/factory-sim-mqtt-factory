@@ -100,7 +100,7 @@ test('device offline: DDEATH and UNS offline for that device only, DBIRTH when i
   const from = msgs.length;
   sim.write('Sim_DeviceOffline', 'IMM-02', 'ui');
   await waitFor(x => x.topic === 'spBv1.0/ACME-Detroit/DDEATH/Molding-GW/IMM-02', 3000, from);
-  await waitFor(x => x.topic === 'acme/detroit/molding/line1/imm-02/_status' && x.payload.toString() === 'offline', 3000, from);
+  await waitFor(x => x.topic === 'acme/detroit/molding/line1/imm-02/_status' && JSON.parse(x.payload.toString()).value === 'offline', 3000, from);
   await sleep(INTERVAL * 3);
   const late = msgs.slice(from + 2);
   assert.equal(late.filter(x => x.topic === 'spBv1.0/ACME-Detroit/DDATA/Molding-GW/IMM-02').length, 0, 'no DDATA while offline');
@@ -108,7 +108,7 @@ test('device offline: DDEATH and UNS offline for that device only, DBIRTH when i
   const back = msgs.length;
   sim.write('Sim_DeviceOffline', '', 'ui');
   await waitFor(x => x.topic === 'spBv1.0/ACME-Detroit/DBIRTH/Molding-GW/IMM-02', 3000, back);
-  await waitFor(x => x.topic === 'acme/detroit/molding/line1/imm-02/_status' && x.payload.toString() === 'online', 3000, back);
+  await waitFor(x => x.topic === 'acme/detroit/molding/line1/imm-02/_status' && JSON.parse(x.payload.toString()).value === 'online', 3000, back);
 });
 
 test('retained flood and clear', async () => {

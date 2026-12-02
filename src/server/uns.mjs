@@ -5,7 +5,7 @@
  *   <prefix>/<devicePath>/<metric>          retained, every publish interval, one message per metric
  *   <prefix>/<devicePath>                   retained, one JSON object for the whole device (envelope "object")
  *   <prefix>/<devicePath>/<metric>/cmd      write: a JSON value, or { "value": … } (not retained)
- *   <prefix>/<devicePath>/_status           retained "online" / "offline" (offline is the Will)
+ *   <prefix>/<devicePath>/_status           retained {"value":"online"|"offline",…} JSON (offline is the Will)
  *
  * Envelopes (per device, PROTOCOL.md § 3): envelope {value, timestamp, quality, unit} (default),
  * bare (the value only), umh {timestamp_ms, value}, object (one JSON object per device).
@@ -25,7 +25,7 @@ export class UnsDevice {
       kind: 'UNS',
       clientId: () => factory.clientId('uns', this.deviceId),
       info: () => ({ device: this.deviceId, path: this.base() }),
-      will: () => ({ topic: this.base() + '/_status', payload: 'offline', qos: 1, retain: true }),
+      will: () => ({ topic: this.base() + '/_status', payload: this.status('offline'), qos: 1, retain: true }),
       onConnect: c => this._onConnect(c),
       onMessage: (t, p) => this._onMessage(t, p)
     });
@@ -37,11 +37,14 @@ export class UnsDevice {
 
   async _onConnect(c) {
     await c.subscribe([this.base() + '/+/cmd', this.base() + '/+/+/cmd', this.base() + '/+/+/+/cmd'], 1);
-    await c.publish(this.base() + '/_status', 'online', { qos: 1, retain: true });
+    await c.publish(this.base() + '/_status', this.status('online'), { qos: 1, retain: true });
     await this.publishAll();
   }
 
   ts(ms) { return this.f.settings().unsTimestamp === 'iso' ? new Date(ms).toISOString() : ms; }
+  /* _status is JSON like every other UNS message, so a consumer that parses every payload as JSON (the Fuuz MQTT
+     driver's json format) doesn't fail on the retained "online" it receives on subscribe */
+  status(s) { return JSON.stringify({ value: s, timestamp: this.ts(Date.now()), quality: 'GOOD' }); }
 
   payloadFor(tag, v, env) {
     const value = jsonValue(tag, v.value);
@@ -103,5 +106,5 @@ export class UnsDevice {
   async flood(n) { for (let i = 0; i < n; i++) { await this.conn.publish(`${this.base()}/_flood/${i}`, JSON.stringify({ value: i, timestamp: Date.now() }), { retain: true }); } }
   async clearFlood(n) { for (let i = 0; i < n; i++) { await this.conn.publish(`${this.base()}/_flood/${i}`, '', { retain: true }); } }
 
-  async stop() { await this.conn.end(async c => { await c.publish(this.base() + '/_status', 'offline', { qos: 1, retain: true }); }); }
+  async stop() { await this.conn.end(async c => { await c.publish(this.base() + '/_status', this.status('offline'), { qos: 1, retain: true }); }); }
 }
