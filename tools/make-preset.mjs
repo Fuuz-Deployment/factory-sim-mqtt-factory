@@ -8,6 +8,7 @@ import fs from 'node:fs';
 
 const tags = [];
 const devices = {};
+const postings = [];
 const id = (dev, metric) => dev.replace(/-/g, '') + '_' + metric.replace(/[^A-Za-z0-9]+/g, '_');
 const T = (dev, metric, dataType, generator, extra = {}) => { const t = { id: id(dev, metric), name: `${dev}/${metric}`, dataType, generator, address: { device: dev, metric }, ...extra }; tags.push(t); return t.id; };
 const walk = (mean, spread, sigma, extra = {}) => ({ type: 'walk', min: mean - spread, max: mean + spread, mean, stepSigma: sigma, revert: 0.05, ...extra });
@@ -50,6 +51,30 @@ const walk = (mean, spread, sigma, extra = {}) => ({ type: 'walk', min: mean - s
   T(d, 'Screw/Angle', 'float32', walk(720, 25, 1), { unit: 'deg', decimals: 1 });
   T(d, 'Vision/Pass', 'bool', { type: 'expr', expr: 'rand() > 0.02' });
   T(d, 'Blocked', 'bool', { type: 'expr', expr: `state == 'Production' && !${run} && sin(t / 300) > 0` });
+  /* job context and the production posting's tags (label printing: see postings below) */
+  T(d, 'Job/PartNumber', 'string', { type: 'manual', value: ['BRK-4410-A', 'HSG-2210-C'][i] }, { writable: true });
+  T(d, 'Job/WorkOrder', 'string', { type: 'manual', value: ['WO-260412', 'WO-260413'][i] }, { writable: true });
+  T(d, 'Job/PartsPerCase', 'uint16', { type: 'manual', value: [10, 8][i] }, { writable: true, unit: 'parts' });
+  T(d, 'Posting/EveryN', 'uint32', { type: 'manual', value: 0 }, { writable: true, unit: 'parts', description: 'Parts per posting; 0 = the N set on the posting' });
+  T(d, 'Posting/Seq', 'uint32', { type: 'manual', value: 0 }, { description: 'Number of the last posting' });
+  T(d, 'Posting/Qty', 'uint32', { type: 'manual', value: 0 }, { unit: 'parts' });
+  T(d, 'Posting/Cases', 'uint32', { type: 'manual', value: 0 });
+  T(d, 'Posting/PartNumber', 'string', { type: 'manual', value: '' });
+  T(d, 'Posting/WorkOrder', 'string', { type: 'manual', value: '' });
+  postings.push({
+    id: `${id(d, 'Label')}`, name: `${d} case label`,
+    description: `Every N parts from ${d}: a PostProduction message on <prefix>/assembly/line1/asm-0${n}/PostProduction, and the Posting/* metrics.`,
+    counter: id(d, 'ProdProcessedCount'), everyN: 50, everyNTag: id(d, 'Posting/EveryN'), seq: id(d, 'Posting/Seq'),
+    topic: `assembly/line1/asm-0${n}/PostProduction`,
+    fields: [
+      { name: 'Quantity', expr: 'qty', tag: id(d, 'Posting/Qty') },
+      { name: 'Cases', expr: `floor(qty / max(1, ${id(d, 'Job/PartsPerCase')}))`, tag: id(d, 'Posting/Cases') },
+      { name: 'PartNumber', expr: id(d, 'Job/PartNumber'), tag: id(d, 'Posting/PartNumber') },
+      { name: 'WorkOrder', expr: id(d, 'Job/WorkOrder'), tag: id(d, 'Posting/WorkOrder') },
+      { name: 'Station', expr: `'${d}'` },
+      { name: 'TotalCount', expr: 'count' }
+    ]
+  });
   devices[d] = { edgeNode: 'Assembly-GW', styles: ['sparkplug', 'uns'], unsPath: `assembly/line1/asm-0${n}` };
 });
 
@@ -160,6 +185,7 @@ const preset = {
     { id: 'imm-03-overheat', name: 'IMM-03 barrel overheats', description: 'Zone 1 drifts up until the high alarm, then recovers.',
       steps: [{ atS: 0, action: 'fault', fault: { target: 'IMM03_InjectionUnit_1_TemperatureZone_1_Actual', type: 'drift', params: { ratePerS: 0.3 }, durationS: 120 } }] }
   ],
+  postings,
   randomFaults: [
     { target: 'device', type: 'commLoss', params: {}, mtbfS: 14400, durationS: { min: 10, max: 60 }, enabled: false }
   ],

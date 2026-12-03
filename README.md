@@ -26,6 +26,12 @@ messages (one per metric), plus one VDA 5050 `state` per AGV. The factory-wide s
 `Production` (1–2 h) / `Break` (15–30 min); each machine also has its own up / down rhythm.
 Regenerate the preset from `tools/make-preset.mjs` (`npm run make-preset`).
 
+**Production posting (label printing):** every 50 parts (or `Posting/EveryN`) each assembly cell
+posts a `PostProduction` JSON message on `acme/detroit/assembly/line1/asm-0n/PostProduction` (QoS 1,
+not retained) with `context` = Quantity, Cases, PartNumber, WorkOrder, Station, TotalCount, and
+mirrors them into its `Posting/*` metrics. Change N, the fields or the topic on the **Production
+Posting** page.
+
 **Adding devices:** add tags with address `{ device: "OVEN-01", metric: "Zone1/Temperature" }` on
 the Tags page. A new device publishes at once (it joins the default edge node `Factory-GW` unless
 `settings.devices["OVEN-01"].edgeNode` says otherwise). **Changing the rate:** Device page →

@@ -1,5 +1,5 @@
 /*
- * MQTT-level behaviours that need their own factory: primary-host STATE gating, session takeover,
+ * MQTT-level behaviors that need their own factory: primary-host STATE gating, session takeover,
  * historical back-fill, device offline (DDEATH), factory rename (new Sparkplug group),
  * retained flood and clear. Same harness as factory.test.mjs (aedes + independent decoder).
  */

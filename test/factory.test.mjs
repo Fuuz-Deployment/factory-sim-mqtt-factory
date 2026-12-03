@@ -275,3 +275,32 @@ test('protocolError fault sends malformed payloads', async () => {
   const sp = msgs.slice(from).filter(x => parts(x)[2] === 'DDATA');
   assert.ok(sp.some(x => { try { decode(x.payload); return false; } catch { return true; } }), 'undecodable Sparkplug');
 });
+
+test('production posting: every N parts a PostProduction message on the UNS, and the Posting/* metrics follow', async () => {
+  sim.setDevice({ run: 'stop' });                    /* hold the counter still */
+  try { sim.postNow('ASM01_Label'); } catch { /* nothing counted since the last one */ }
+  await sleep(100);
+  const from = msgs.length;
+  sim.write('ASM01_Posting_EveryN', 5, 'client');
+  const c0 = sim.get('ASM01_ProdProcessedCount').value;
+  sim.write('ASM01_ProdProcessedCount', c0 + 5, 'ui');
+  const { m } = await waitFor(x => x.topic === 'acme/detroit/assembly/line1/asm-01/PostProduction' && JSON.parse(x.payload.toString()).source === 'count', 5000, from);
+  assert.equal(m.retain, false);
+  const body = JSON.parse(m.payload.toString());
+  assert.equal(body.type, 'PostProduction');
+  assert.equal(body.posting, 'ASM01_Label');
+  assert.equal(body.qty, 5);
+  assert.equal(body.count, c0 + 5);
+  assert.deepEqual(Object.keys(body.context), ['Quantity', 'Cases', 'PartNumber', 'WorkOrder', 'Station', 'TotalCount']);
+  assert.equal(body.context.Quantity, 5);
+  assert.equal(body.context.Cases, 0);             /* 5 parts, 10 per case */
+  assert.equal(body.context.PartNumber, 'BRK-4410-A');
+  assert.equal(body.context.Station, 'ASM-01');
+  assert.equal(sim.get('ASM01_Posting_Qty').value, 5);
+  assert.equal(sim.get('ASM01_Posting_Seq').value, body.seq);
+  /* the mirrored metric reaches the UNS on the next publish */
+  const q = await waitFor(x => x.topic === 'acme/detroit/assembly/line1/asm-01/Posting/Qty' && JSON.parse(x.payload.toString()).value === 5, 3000, from);
+  assert.ok(q);
+  sim.write('ASM01_Posting_EveryN', 0, 'client');
+  sim.setDevice({ run: 'run' });
+});

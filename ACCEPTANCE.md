@@ -1,7 +1,7 @@
 # mqtt-factory: acceptance checklist
 
 Run on the host with Docker (wave 3). `npm test` already covers the Sparkplug, UNS and VDA 5050
-behaviour against an in-process aedes broker (MQTT 3.1.1 only); this list is what needs the real
+behavior against an in-process aedes broker (MQTT 3.1.1 only); this list is what needs the real
 broker and real consumers.
 
 ## 1. Broker and stack

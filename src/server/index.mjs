@@ -248,7 +248,9 @@ export class Factory {
       }],
       ['link', l => {
         if (!l.powered || !l.up) { for (const c of this.conns()) { if (c.connected) { c.drop(!l.powered ? 'power off' : 'link down'); } } }
-      }]
+      }],
+      /* production posting: the message on <unsPrefix>/<topic>, QoS 1, not retained (core/src/postings.mjs) */
+      ['posting', e => { if (e.op === 'posted') { this.serial(() => this.publishPosting(e)); } }]
     ];
     for (const [ev, fn] of this.handlers) { this.sim.on(ev, fn); }
   }
@@ -273,6 +275,18 @@ export class Factory {
         const a = this.vda.get(id); if (a) { this.vda.delete(id); await a.stop(); }
       }
     }
+  }
+
+  postingTopic(topic) { return `${this.settings().unsPrefix || 'acme/detroit'}/${String(topic || 'PostProduction').replace(/^\/+/, '')}`; }
+
+  /* through the UNS connection whose device path the topic sits under, else any connected one */
+  async publishPosting(e) {
+    const topic = this.postingTopic(e.topic);
+    const live = [...this.uns.values()].filter(u => u.conn.connected);
+    const u = live.find(x => topic.startsWith(x.base() + '/')) || live[0];
+    if (!u) { this.sim.log.add({ dir: 'error', summary: `posting ${e.posting} #${e.message.seq}: no MQTT connection, not published on ${topic}` }); return; }
+    await u.conn.publish(topic, JSON.stringify(e.message), { qos: 1, retain: false });
+    u.conn.log('out', `PostProduction ${topic} #${e.message.seq} qty ${e.message.qty}`);
   }
 
   async control(name, value) {

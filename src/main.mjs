@@ -51,6 +51,7 @@ export const meta = {
       { label: 'VDA 5050', url: `${s.vdaInterface || 'uagv'}/${s.vdaMajor || 'v2'}/#` }
     ];
   },
+  postingTopic: sim => (sim.cfg.settings || {}).unsPrefix || 'acme/detroit',
   notes: 'A publisher, not a server: point a Sparkplug host or MQTT client at the broker above. Per-device options (styles, edge node, UNS path, envelope, template, dataset, VDA serial) are in the settings JSON under "devices".'
 };
 

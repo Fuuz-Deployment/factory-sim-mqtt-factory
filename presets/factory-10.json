@@ -1142,6 +1142,132 @@
       }
     },
     {
+      "id": "ASM01_Job_PartNumber",
+      "name": "ASM-01/Job/PartNumber",
+      "dataType": "string",
+      "generator": {
+        "type": "manual",
+        "value": "BRK-4410-A"
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "Job/PartNumber"
+      },
+      "writable": true
+    },
+    {
+      "id": "ASM01_Job_WorkOrder",
+      "name": "ASM-01/Job/WorkOrder",
+      "dataType": "string",
+      "generator": {
+        "type": "manual",
+        "value": "WO-260412"
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "Job/WorkOrder"
+      },
+      "writable": true
+    },
+    {
+      "id": "ASM01_Job_PartsPerCase",
+      "name": "ASM-01/Job/PartsPerCase",
+      "dataType": "uint16",
+      "generator": {
+        "type": "manual",
+        "value": 10
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "Job/PartsPerCase"
+      },
+      "writable": true,
+      "unit": "parts"
+    },
+    {
+      "id": "ASM01_Posting_EveryN",
+      "name": "ASM-01/Posting/EveryN",
+      "dataType": "uint32",
+      "generator": {
+        "type": "manual",
+        "value": 0
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "Posting/EveryN"
+      },
+      "writable": true,
+      "unit": "parts",
+      "description": "Parts per posting; 0 = the N set on the posting"
+    },
+    {
+      "id": "ASM01_Posting_Seq",
+      "name": "ASM-01/Posting/Seq",
+      "dataType": "uint32",
+      "generator": {
+        "type": "manual",
+        "value": 0
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "Posting/Seq"
+      },
+      "description": "Number of the last posting"
+    },
+    {
+      "id": "ASM01_Posting_Qty",
+      "name": "ASM-01/Posting/Qty",
+      "dataType": "uint32",
+      "generator": {
+        "type": "manual",
+        "value": 0
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "Posting/Qty"
+      },
+      "unit": "parts"
+    },
+    {
+      "id": "ASM01_Posting_Cases",
+      "name": "ASM-01/Posting/Cases",
+      "dataType": "uint32",
+      "generator": {
+        "type": "manual",
+        "value": 0
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "Posting/Cases"
+      }
+    },
+    {
+      "id": "ASM01_Posting_PartNumber",
+      "name": "ASM-01/Posting/PartNumber",
+      "dataType": "string",
+      "generator": {
+        "type": "manual",
+        "value": ""
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "Posting/PartNumber"
+      }
+    },
+    {
+      "id": "ASM01_Posting_WorkOrder",
+      "name": "ASM-01/Posting/WorkOrder",
+      "dataType": "string",
+      "generator": {
+        "type": "manual",
+        "value": ""
+      },
+      "address": {
+        "device": "ASM-01",
+        "metric": "Posting/WorkOrder"
+      }
+    },
+    {
       "id": "ASM02_Running",
       "name": "ASM-02/Running",
       "dataType": "bool",
@@ -1329,6 +1455,132 @@
       "address": {
         "device": "ASM-02",
         "metric": "Blocked"
+      }
+    },
+    {
+      "id": "ASM02_Job_PartNumber",
+      "name": "ASM-02/Job/PartNumber",
+      "dataType": "string",
+      "generator": {
+        "type": "manual",
+        "value": "HSG-2210-C"
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "Job/PartNumber"
+      },
+      "writable": true
+    },
+    {
+      "id": "ASM02_Job_WorkOrder",
+      "name": "ASM-02/Job/WorkOrder",
+      "dataType": "string",
+      "generator": {
+        "type": "manual",
+        "value": "WO-260413"
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "Job/WorkOrder"
+      },
+      "writable": true
+    },
+    {
+      "id": "ASM02_Job_PartsPerCase",
+      "name": "ASM-02/Job/PartsPerCase",
+      "dataType": "uint16",
+      "generator": {
+        "type": "manual",
+        "value": 8
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "Job/PartsPerCase"
+      },
+      "writable": true,
+      "unit": "parts"
+    },
+    {
+      "id": "ASM02_Posting_EveryN",
+      "name": "ASM-02/Posting/EveryN",
+      "dataType": "uint32",
+      "generator": {
+        "type": "manual",
+        "value": 0
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "Posting/EveryN"
+      },
+      "writable": true,
+      "unit": "parts",
+      "description": "Parts per posting; 0 = the N set on the posting"
+    },
+    {
+      "id": "ASM02_Posting_Seq",
+      "name": "ASM-02/Posting/Seq",
+      "dataType": "uint32",
+      "generator": {
+        "type": "manual",
+        "value": 0
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "Posting/Seq"
+      },
+      "description": "Number of the last posting"
+    },
+    {
+      "id": "ASM02_Posting_Qty",
+      "name": "ASM-02/Posting/Qty",
+      "dataType": "uint32",
+      "generator": {
+        "type": "manual",
+        "value": 0
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "Posting/Qty"
+      },
+      "unit": "parts"
+    },
+    {
+      "id": "ASM02_Posting_Cases",
+      "name": "ASM-02/Posting/Cases",
+      "dataType": "uint32",
+      "generator": {
+        "type": "manual",
+        "value": 0
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "Posting/Cases"
+      }
+    },
+    {
+      "id": "ASM02_Posting_PartNumber",
+      "name": "ASM-02/Posting/PartNumber",
+      "dataType": "string",
+      "generator": {
+        "type": "manual",
+        "value": ""
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "Posting/PartNumber"
+      }
+    },
+    {
+      "id": "ASM02_Posting_WorkOrder",
+      "name": "ASM-02/Posting/WorkOrder",
+      "dataType": "string",
+      "generator": {
+        "type": "manual",
+        "value": ""
+      },
+      "address": {
+        "device": "ASM-02",
+        "metric": "Posting/WorkOrder"
       }
     },
     {
@@ -2436,6 +2688,88 @@
             },
             "durationS": 120
           }
+        }
+      ]
+    }
+  ],
+  "postings": [
+    {
+      "id": "ASM01_Label",
+      "name": "ASM-01 case label",
+      "description": "Every N parts from ASM-01: a PostProduction message on <prefix>/assembly/line1/asm-01/PostProduction, and the Posting/* metrics.",
+      "counter": "ASM01_ProdProcessedCount",
+      "everyN": 50,
+      "everyNTag": "ASM01_Posting_EveryN",
+      "seq": "ASM01_Posting_Seq",
+      "topic": "assembly/line1/asm-01/PostProduction",
+      "fields": [
+        {
+          "name": "Quantity",
+          "expr": "qty",
+          "tag": "ASM01_Posting_Qty"
+        },
+        {
+          "name": "Cases",
+          "expr": "floor(qty / max(1, ASM01_Job_PartsPerCase))",
+          "tag": "ASM01_Posting_Cases"
+        },
+        {
+          "name": "PartNumber",
+          "expr": "ASM01_Job_PartNumber",
+          "tag": "ASM01_Posting_PartNumber"
+        },
+        {
+          "name": "WorkOrder",
+          "expr": "ASM01_Job_WorkOrder",
+          "tag": "ASM01_Posting_WorkOrder"
+        },
+        {
+          "name": "Station",
+          "expr": "'ASM-01'"
+        },
+        {
+          "name": "TotalCount",
+          "expr": "count"
+        }
+      ]
+    },
+    {
+      "id": "ASM02_Label",
+      "name": "ASM-02 case label",
+      "description": "Every N parts from ASM-02: a PostProduction message on <prefix>/assembly/line1/asm-02/PostProduction, and the Posting/* metrics.",
+      "counter": "ASM02_ProdProcessedCount",
+      "everyN": 50,
+      "everyNTag": "ASM02_Posting_EveryN",
+      "seq": "ASM02_Posting_Seq",
+      "topic": "assembly/line1/asm-02/PostProduction",
+      "fields": [
+        {
+          "name": "Quantity",
+          "expr": "qty",
+          "tag": "ASM02_Posting_Qty"
+        },
+        {
+          "name": "Cases",
+          "expr": "floor(qty / max(1, ASM02_Job_PartsPerCase))",
+          "tag": "ASM02_Posting_Cases"
+        },
+        {
+          "name": "PartNumber",
+          "expr": "ASM02_Job_PartNumber",
+          "tag": "ASM02_Posting_PartNumber"
+        },
+        {
+          "name": "WorkOrder",
+          "expr": "ASM02_Job_WorkOrder",
+          "tag": "ASM02_Posting_WorkOrder"
+        },
+        {
+          "name": "Station",
+          "expr": "'ASM-02'"
+        },
+        {
+          "name": "TotalCount",
+          "expr": "count"
         }
       ]
     }

@@ -162,7 +162,7 @@ them by default and break them only when a fault asks it to (§8).
   only when not GOOD **[C 3]**. This is how the sim-core `quality` field maps to Sparkplug.
 - Engineering units: not defined as well-known properties in the 3.0 text read **[C 3]**; `engUnit`,
   `engLow`, `engHigh` are used by Ignition MQTT Transmission/Engine as PropertySet keys **[U]**.
-- Protobuf is proto2; schema is Tahu `sparkplug_b/sparkplug_b.proto` **[C 3, 11]** (EPL-2.0 licence; vendor it
+- Protobuf is proto2; schema is Tahu `sparkplug_b/sparkplug_b.proto` **[C 3, 11]** (EPL-2.0 license; vendor it
   with its header).
 
 ### 2.12 TCK
@@ -220,9 +220,9 @@ Recommendations for the simulator (design, [U]):
 
 ---
 
-## 4. Consumer behaviours that matter
+## 4. Consumer behaviors that matter
 
-| Consumer | Behaviour | Source |
+| Consumer | Behavior | Source |
 |---|---|---|
 | Any Sparkplug host | NDEATH with bdSeq matching the current NBIRTH: mark all node + device metrics STALE. An NDEATH with an *old* bdSeq is ignored (this is why bdSeq exists: a session takeover delivers the old Will after the new NBIRTH). | C 1 (matching), U (takeover detail) |
 | Any Sparkplug host | Out-of-order seq: start a Reorder Timeout; if the gap is not filled, send NCMD Rebirth. | C 2 |
@@ -247,7 +247,7 @@ Recommendations for the simulator (design, [U]):
 | Protobuf | `protobufjs` **8.8.1**, BSD-3 **[C 13]** loading the vendored Tahu `sparkplug_b.proto` **[C 11]** | Gives us full control of `long` handling (bdSeq/timestamps are uint64). |
 | Sparkplug payload helper | `sparkplug-payload` 1.0.3 (protobufjs ^6, `long` ^4) **[C 13]** | Usable for the *test* decoder; old dependencies, so do not build on it. |
 | Edge-node session | **Write our own thin layer** | `sparkplug-client` 3.2.4 (last published 2023-09-06, mqtt ^4) **[C 13]**: from its source, `bdSeq` never increments (always 0), Will is QoS 0, no STATE / primary host support, Rebirth is left to the app **[C 12]**. It fails several TCK assertions as is. |
-| Reference to compare against | node-red-contrib-mqtt-sparkplug-plus 3.1.1: edge node with aliases, templates, primary host wait; runs the TCK edge profile in CI **[C 14]** | Good to read for behaviour and as an independent edge node in tests. |
+| Reference to compare against | node-red-contrib-mqtt-sparkplug-plus 3.1.1: edge node with aliases, templates, primary host wait; runs the TCK edge profile in CI **[C 14]** | Good to read for behavior and as an independent edge node in tests. |
 | In-process broker for unit tests | `aedes` 1.2.0 (Node >= 20) **[C 13]** | Lets `npm test` run without Docker; the real broker in compose stays Mosquitto. |
 | VDA 5050 types | `vda-5050-lib` (npm) has 2.0 TypeScript types **[U, search result only]** | Optional; the JSON schemas [9] are enough. |
 
@@ -267,7 +267,7 @@ via NCMD) **[C 16]**; MIMIC MQTT Lab (hosted, temperature sensors) **[C 15 searc
 - **Defaults to override:** with no listener configured, only local connections are allowed;
   `allow_anonymous` defaults to false when listeners are defined **[C 29]**.
 - **2.1 changes:** built-in websockets (no libwebsockets) preferred; `password_file`, `acl_file` and
-  `per_listener_settings` deprecated (removed in 3.0) in favour of plugins (`mosquitto_password_file`,
+  `per_listener_settings` deprecated (removed in 3.0) in favor of plugins (`mosquitto_password_file`,
   acl-file) and new listener options (`listener_allow_anonymous`, `accept_protocol_versions`, …);
   `max_packet_size` default 2,000,000 bytes; `--test-config`; PUID/PGID in Docker; MQTT 5 topic aliases
   **[C 30, 31]**. Exact syntax of the new listener options was not read **[U]**.
@@ -403,7 +403,7 @@ Each is something a consumer reacts to visibly. Sparkplug (S), UNS (U), both (B)
 | Seq reorder (S) | Swap two consecutive messages | Host buffers, no rebirth if within timeout [C 19] |
 | DATA before birth (S) | NDATA/DDATA without NBIRTH/DBIRTH this session | Host requests rebirth [C 2] |
 | Unknown alias (S) | DDATA with an alias not in the birth | Host requests rebirth [C 2] |
-| Ignore rebirth (S) | Do not answer NCMD Rebirth | Host keeps requesting; rebirth-loop behaviour [C 21] |
+| Ignore rebirth (S) | Do not answer NCMD Rebirth | Host keeps requesting; rebirth-loop behavior [C 21] |
 | bdSeq mismatch (S) | NBIRTH bdSeq ≠ Will bdSeq | Host may not correlate NDEATH; TCK fails |
 | Metric not in birth (S) | Publish a new metric name in DDATA | Host ignores or requests rebirth [U] |
 | Wrong datatype on write-back (S) | DATA value type differs from birth datatype | Host type errors [U] |
