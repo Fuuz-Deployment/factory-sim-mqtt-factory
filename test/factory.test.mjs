@@ -266,11 +266,14 @@ test('alarms reach the node metrics as NDATA', async () => {
 });
 
 test('protocolError fault sends malformed payloads', async () => {
-  const from = msgs.length;
+  const uns = x => x.topic.startsWith('acme/detroit/') && !x.topic.endsWith('_status');
   const f = sim.injectFault({ target: 'device', type: 'protocolError', params: { rate: 1 } });
+  /* messages published just before the fault can still be in flight (slow CI runners): let them land first */
+  await sleep(INTERVAL);
+  const from = msgs.length;
   await sleep(INTERVAL * 2);
   sim.clearFault(f.id);
-  const bad = msgs.slice(from).filter(x => x.topic.startsWith('acme/detroit/') && !x.topic.endsWith('_status'));
+  const bad = msgs.slice(from).filter(uns);
   assert.ok(bad.length > 0 && bad.every(x => { try { JSON.parse(x.payload); return false; } catch { return true; } }), 'invalid JSON on UNS');
   const sp = msgs.slice(from).filter(x => parts(x)[2] === 'DDATA');
   assert.ok(sp.some(x => { try { decode(x.payload); return false; } catch { return true; } }), 'undecodable Sparkplug');
