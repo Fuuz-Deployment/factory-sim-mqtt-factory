@@ -131,9 +131,12 @@ test('UNS: retained envelope values, online status, a late subscriber gets the c
   const got = [];
   late.on('message', (t, p, pk) => got.push({ t, p: p.toString(), retain: pk.retain }));
   await late.subscribeAsync('acme/detroit/molding/line1/imm-01/#');
-  await sleep(150);
+  const isCt = x => x.t === 'acme/detroit/molding/line1/imm-01/Cycle/CycleTime';
+  /* the retained copy arrives first; wait for it rather than a fixed time (a slow CI runner missed 150 ms) */
+  for (let t0 = Date.now(); !got.some(isCt) && Date.now() - t0 < 3000;) { await sleep(25); }
+  await sleep(100);
   await late.endAsync();
-  const ct = got.find(x => x.t === 'acme/detroit/molding/line1/imm-01/Cycle/CycleTime');
+  const ct = got.find(isCt);
   assert.ok(ct?.retain, 'retained');
   const j = JSON.parse(ct.p);
   assert.equal(typeof j.value, 'number');
