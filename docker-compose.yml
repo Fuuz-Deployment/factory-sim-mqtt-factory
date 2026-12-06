@@ -10,7 +10,16 @@
 
 services:
   mqtt-broker:
-    image: eclipse-mosquitto:2.1.4-alpine
+    # mosquitto/config and mosquitto/certs are copied into a local image rather than bind-mounted, so the stack also
+    # starts from Windows against a Docker engine that cannot see Windows paths (Docker Engine in WSL, a remote engine).
+    # After changing a config or adding certs: docker compose up -d --build mqtt-broker
+    build:
+      context: ./mosquitto
+      dockerfile_inline: |
+        FROM eclipse-mosquitto:2.1.4-alpine
+        COPY config /mosquitto/config
+        COPY certs /mosquitto/certs
+    image: plant-sim/mqtt-broker:0.1.0
     hostname: mqtt-broker
     command: ["mosquitto", "-c", "/mosquitto/config/${MQTT_BROKER_CONFIG:-mosquitto.conf}"]
     ports:
@@ -18,8 +27,6 @@ services:
       - "${MQTT_BROKER_WS_PORT:-9001}:9001"       # MQTT over websockets
       - "${MQTT_BROKER_TLS_PORT:-8883}:8883"      # MQTT over TLS (only listening with mosquitto-tls.conf)
     volumes:
-      - ./mosquitto/config:/mosquitto/config:ro
-      - ./mosquitto/certs:/mosquitto/certs:ro
       - mqtt-broker-data:/mosquitto/data            # retained messages, persistence, the password file
     networks:
       plant-floor: { ipv4_address: 172.30.0.51 }
