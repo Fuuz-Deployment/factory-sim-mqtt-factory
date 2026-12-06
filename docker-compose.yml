@@ -30,6 +30,8 @@ services:
     image: plant-sim/mqtt-factory:0.1.0
     hostname: mqtt-factory
     environment:
+      SIM_ALLOWED_ORIGINS: ${SIM_ALLOWED_ORIGINS:-}   # core/API.md § Access
+      SIM_API_TOKEN: ${SIM_API_TOKEN:-}
       PRESET: ${MQTT_FACTORY_PRESET:-factory-10}
       DEVICE_NAME: ${MQTT_FACTORY_DEVICE_NAME:-}
       BROKER_URL: ${MQTT_FACTORY_BROKER_URL:-mqtt://mqtt-broker:1883}
