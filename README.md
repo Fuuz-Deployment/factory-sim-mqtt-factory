@@ -107,6 +107,9 @@ Changing anything but the rate reconnects every session.
   and set the same username / password in Protocol settings.
 - TLS: `MQTT_BROKER_CONFIG=mosquitto-tls.conf`, certificates in `mosquitto/certs/` (gitignored),
   broker URL `mqtts://mqtt-broker:8883`.
+- `mosquitto/config` and `mosquitto/certs` are copied into a local broker image (not bind-mounted, so
+  the stack also runs from Windows against Docker Engine in WSL). After editing a config or adding
+  certificates, rebuild it: `docker compose up -d --build mqtt-broker`.
 - Mosquitto is not "Sparkplug Aware": a host that connects after the births has to send NCMD Rebirth.
 
 ## Run
