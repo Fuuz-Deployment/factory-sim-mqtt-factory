@@ -27,7 +27,7 @@ x-fuuz: &fuuz
 
 services:
   mqtt-factory:
-    image: ${SIM_IMAGE:-ghcr.io/csfuuz/plant-sim-mqtt-factory:0.3.0}
+    image: ${SIM_IMAGE:-ghcr.io/fuuz-deployment/plant-sim-mqtt-factory:0.3.0}
     pull_policy: missing
     hostname: mqtt-factory
     environment:
