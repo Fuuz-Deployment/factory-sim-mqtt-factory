@@ -23,9 +23,9 @@ services:
     hostname: mqtt-broker
     command: ["mosquitto", "-c", "/mosquitto/config/${MQTT_BROKER_CONFIG:-mosquitto.conf}"]
     ports:
-      - "${MQTT_BROKER_PORT:-1883}:1883"          # MQTT
-      - "${MQTT_BROKER_WS_PORT:-9001}:9001"       # MQTT over websockets
-      - "${MQTT_BROKER_TLS_PORT:-8883}:8883"      # MQTT over TLS (only listening with mosquitto-tls.conf)
+      - "${SIMS_BIND:-127.0.0.1}:${MQTT_BROKER_PORT:-1883}:1883"          # MQTT
+      - "${SIMS_BIND:-127.0.0.1}:${MQTT_BROKER_WS_PORT:-9001}:9001"       # MQTT over websockets
+      - "${SIMS_BIND:-127.0.0.1}:${MQTT_BROKER_TLS_PORT:-8883}:8883"      # MQTT over TLS (only listening with mosquitto-tls.conf)
     volumes:
       - mqtt-broker-data:/mosquitto/data            # retained messages, persistence, the password file
     networks:
@@ -43,7 +43,7 @@ services:
       DEVICE_NAME: ${MQTT_FACTORY_DEVICE_NAME:-}
       BROKER_URL: ${MQTT_FACTORY_BROKER_URL:-mqtt://mqtt-broker:1883}
     ports:
-      - "${MQTT_FACTORY_UI_PORT:-7051}:8080"        # config UI + control API
+      - "${SIMS_BIND:-127.0.0.1}:${MQTT_FACTORY_UI_PORT:-7051}:8080"        # config UI + control API
     volumes: ["mqtt-factory-data:/data"]
     depends_on: { mqtt-broker: { condition: service_started } }
     networks:
