@@ -13,6 +13,9 @@ RUN rm -rf apps/mqtt-factory/mosquitto/certs \
  && npm prune --omit=dev --no-audit --no-fund
 
 FROM node:22-alpine
+# the release this image belongs to (the release workflow passes it); the page header shows it
+ARG SIM_VERSION=
+ENV SIM_VERSION=${SIM_VERSION}
 ENV NODE_ENV=production \
     UI_PORT=8080 \
     STATE_FILE=/data/config.json \
