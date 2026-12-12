@@ -29,4 +29,4 @@ realistic plant machines and business systems that run in Docker on your own com
 - Device subscriptions: 2
 
 Version 1.3.2. Built from [fuuz-plant-sim](https://github.com/Fuuz-Deployment/fuuz-plant-sim) and released with
-Factory Simulation Suite 0.3.7. For development, demos and training, not for production use.
+Factory Simulation Suite 0.3.8. For development, demos and training, not for production use.
