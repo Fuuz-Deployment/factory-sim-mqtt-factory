@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "visibility": "public",
+  "overview": {
+    "tagline": "A factory of 10 devices publishing Sparkplug B, UNS JSON and VDA 5050: devices and a live dashboard in Fuuz for this Factory Simulation Suite simulator.",
+    "categories": [
+      "Manufacturing"
+    ],
+    "heroImage": {
+      "image": "images/main.png",
+      "alt": "Factory Sim MQTT Factory: the MQTT factory (Sparkplug B, UNS) simulator, a Fuuz package"
+    },
+    "description": "A factory of 10 devices publishing Sparkplug B, UNS JSON and VDA 5050. This package connects it to Fuuz: it adds 1 device, 2 device subscriptions, 3 data flows and 1 screen to your tenant, bound to the device gateway the Factory Simulation Suite installs and pairs as sims-gateway.\n\nUse it to mQTT, Sparkplug B and a Unified Namespace. Bootcamp course 6. The simulator runs in Docker on your own computer, on its native protocol and port, with a web page to watch it run and to inject faults, so you can build, test, demo and teach without a real plant.\n\nInstall the simulator with the Factory Simulation Suite installer (Windows, macOS or Linux), pair its gateway with your tenant once, then install this package into the same tenant.",
+    "highlights": [
+      {
+        "title": "Ready-made devices on sims-gateway",
+        "body": "1 device, 2 device subscriptions, 3 data flows and 1 screen, already pointed at the simulator's ports on the suite's device gateway."
+      },
+      {
+        "title": "A live dashboard",
+        "body": "MQTT Factory Dashboard: the simulator's values, states and alarms streaming into Fuuz as soon as the package is installed."
+      },
+      {
+        "title": "Equipment that answers like the real thing",
+        "body": "MQTT, Sparkplug B and a Unified Namespace. Bootcamp course 6."
+      }
+    ]
+  },
+  "pricing": {
+    "model": "free",
+    "detail": "No cost."
+  },
+  "support": {
+    "email": "sales@fuuz.com",
+    "url": "",
+    "sla": "No service level agreement. Questions and issues through the Fuuz Community.",
+    "phone": ""
+  },
+  "security": {
+    "residency": "Only in your Fuuz environment. The simulator runs on your computer and sends its data through your own device gateway.",
+    "external": false,
+    "externalDetail": "",
+    "certs": "",
+    "notes": "The package adds devices, flows, screens and a role. It holds no credentials; the simulator ports listen only on your computer (localhost) by default."
+  },
+  "install": {
+    "prerequisites": [
+      "The MQTT factory (Sparkplug B, UNS) simulator, installed with the Factory Simulation Suite installer (https://github.com/Fuuz-Deployment/factory-simulation-suite)",
+      "The suite's Fuuz device gateway paired with this tenant as sims-gateway (http://localhost:5990, one tenant per gateway)",
+      "A Fuuz role that allows installing packages"
+    ],
+    "steps": [
+      {
+        "text": "Install the simulator: on Windows run Install-MqttFactory.cmd from the Factory Simulation Suite's latest release; on macOS or Linux run: curl -fsSL https://github.com/Fuuz-Deployment/factory-simulation-suite/releases/latest/download/install.sh | bash -s -- mqtt-factory",
+        "image": ""
+      },
+      {
+        "text": "Open the gateway at http://localhost:5990, sign in with your Fuuz email, password and domain, pick this tenant and click Create/Log in user. It pairs as sims-gateway.",
+        "image": ""
+      },
+      {
+        "text": "Install this package into the same tenant.",
+        "image": ""
+      },
+      {
+        "text": "Give yourself the Plant Simulators role, then open MQTT Factory Dashboard.",
+        "image": ""
+      }
+    ],
+    "after": "In Fuuz, Development > Edge Gateway > Gateways shows sims-gateway with Status Ok, and the package's devices start streaming. MQTT Factory Dashboard shows live values. The simulator's own page (launch panel, http://localhost:7990) lists the same steps under Connect to Fuuz."
+  }
+}
