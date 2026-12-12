@@ -1,0 +1,17 @@
+{
+  "$schema": "../../../install/sim.schema.json",
+  "id": "mqtt-factory",
+  "title": "MQTT factory (Sparkplug B, UNS)",
+  "ui": 7051,
+  "ports": [
+    7051
+  ],
+  "short": "MqttFactory",
+  "needs": [
+    "broker"
+  ],
+  "bundles": [
+    "bootcamp-301",
+    "protocols"
+  ]
+}

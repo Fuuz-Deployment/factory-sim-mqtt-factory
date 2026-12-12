@@ -1,0 +1,5 @@
+# private keys and certificates for mosquitto-tls.conf (never commit)
+*
+!.gitkeep
+!README.txt
+!.gitignore
