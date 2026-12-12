@@ -118,7 +118,7 @@ Changing anything but the rate reconnects every session.
 cd sims && npm install && npm run build
 BROKER_URL=mqtt://localhost:1883 node apps/mqtt-factory/src/main.mjs   # UI on http://localhost:8080
 npm test -w @plant-sim/mqtt-factory                                      # in-process aedes broker, ~20 s
-docker compose -f apps/mqtt-factory/docker-compose.yml up -d --build     # broker + factory, UI on :7051
+docker compose up -d --build            # from source, on the plant-floor network
 ```
 Watch it with `mosquitto_sub -h localhost -t '#' -v` (inside the broker container) or MQTT Explorer
 (decodes Sparkplug B).

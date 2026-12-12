@@ -12,7 +12,7 @@
  * There is no UNS standard; this is documented in the README so consumers can map it.
  */
 import { Conn, sleep } from './conn.mjs';
-import { jsonValue } from '@plant-sim/sim-core';
+import { jsonValue } from '@fuuz-sims/sdk';
 
 const Q = { good: 'GOOD', bad: 'BAD', uncertain: 'UNCERTAIN' };
 

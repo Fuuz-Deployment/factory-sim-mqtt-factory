@@ -1,6 +1,5 @@
 # MQTT factory (Sparkplug B, UNS) simulator: what the installer runs on a customer's computer. Images only, nothing to build.
-# Generated from ../docker-compose.yml by sims/install/from-dev.mjs: change that file (or the generator), not this one.
-# The installer (sims/install) starts the shared gateway stack first (gateway.compose.yml, project fuuz-sims-gateway),
+# The release pins the image to the release's version (fuuz-sim-build). The Factory Simulation Suite installer starts the shared gateway stack first (gateway.compose.yml, project fuuz-sims-gateway),
 # and the shared MQTT broker (broker.compose.yml, project fuuz-sims-broker),
 # then downloads this one file and starts it:
 #
@@ -24,7 +23,7 @@ x-fuuz: &fuuz
   FUUZ_DASHBOARD_ROUTE: "/simsMqtt/plantSimMqttFactoryDashboard"
   FUUZ_ROLE: Plant Simulators
   FUUZ_DEVICES: "simsMqttFactory"
-  SIM_ALLOWED_ORIGINS: ${SIM_ALLOWED_ORIGINS:-}   # browser origins allowed to change the simulator (core/API.md § Access)
+  SIM_ALLOWED_ORIGINS: ${SIM_ALLOWED_ORIGINS:-}   # browser origins allowed to change the simulator (@fuuz-sims/sdk core/API.md § Access)
   SIM_API_TOKEN: ${SIM_API_TOKEN:-}               # optional: changes then need this token
 
 services:

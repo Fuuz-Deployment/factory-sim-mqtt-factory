@@ -1,0 +1,11 @@
+name: sim
+on:
+  push: { branches: [main], tags: ['v*.*.*'] }
+  pull_request:
+  workflow_dispatch:
+    inputs: { release: { type: boolean, default: false, description: 'release the version in package.json' } }
+permissions: { contents: write, packages: write }
+jobs:
+  sim:
+    uses: Fuuz-Deployment/factory-sim-sdk/.github/workflows/sim.yml@v1
+    with: { windows: true, python: false, release: "${{ inputs.release == true }}" }

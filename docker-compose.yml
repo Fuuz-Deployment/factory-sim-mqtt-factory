@@ -1,6 +1,5 @@
 # MQTT factory: an Eclipse Mosquitto broker + the factory publisher (10 devices, Sparkplug B / UNS / VDA 5050).
-# Runs alone:      docker compose -f apps/mqtt-factory/docker-compose.yml up -d --build   (from sims/)
-# or with the rest: docker compose up -d --build                                          (from sims/, root compose)
+# Runs alone:      docker compose up -d --build   (from source, for development; the installer uses install/docker-compose.yml)
 #
 # Broker profiles (MQTT_BROKER_CONFIG):
 #   mosquitto.conf           anonymous on 1883 and websockets on 9001 (default)
@@ -33,11 +32,11 @@ services:
     restart: unless-stopped
 
   mqtt-factory:
-    build: { context: ../.., dockerfile: apps/mqtt-factory/Dockerfile }
-    image: plant-sim/mqtt-factory:0.1.0
+    build: .
+    image: plant-sim-mqtt-factory:dev
     hostname: mqtt-factory
     environment:
-      SIM_ALLOWED_ORIGINS: ${SIM_ALLOWED_ORIGINS:-}   # core/API.md § Access
+      SIM_ALLOWED_ORIGINS: ${SIM_ALLOWED_ORIGINS:-}   # @fuuz-sims/sdk core/API.md § Access
       SIM_API_TOKEN: ${SIM_API_TOKEN:-}
       PRESET: ${MQTT_FACTORY_PRESET:-factory-10}
       DEVICE_NAME: ${MQTT_FACTORY_DEVICE_NAME:-}
