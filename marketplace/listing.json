@@ -6,11 +6,15 @@
     "categories": [
       "Manufacturing"
     ],
-    "heroImage": {
-      "image": "images/main.png",
+    "mainImage": {
+      "file": "images/main.png",
       "alt": "Factory Sim MQTT Factory: the MQTT factory (Sparkplug B, UNS) simulator, a Fuuz package"
     },
-    "description": "A factory of 10 devices publishing Sparkplug B, UNS JSON and VDA 5050. This package connects it to Fuuz: it adds 1 device, 2 device subscriptions, 3 data flows and 1 screen to your tenant, bound to the device gateway the Factory Simulation Suite installs and pairs as sims-gateway.\n\nUse it to mQTT, Sparkplug B and a Unified Namespace. Bootcamp course 6. The simulator runs in Docker on your own computer, on its native protocol and port, with a web page to watch it run and to inject faults, so you can build, test, demo and teach without a real plant.\n\nInstall the simulator with the Factory Simulation Suite installer (Windows, macOS or Linux), pair its gateway with your tenant once, then install this package into the same tenant.",
+    "description": [
+      "A factory of 10 devices publishing Sparkplug B, UNS JSON and VDA 5050. This package connects it to Fuuz: it adds 1 device, 2 device subscriptions, 3 data flows and 1 screen to your tenant, bound to the device gateway the Factory Simulation Suite installs and pairs as sims-gateway.",
+      "Use it to mQTT, Sparkplug B and a Unified Namespace. Bootcamp course 6. The simulator runs in Docker on your own computer, on its native protocol and port, with a web page to watch it run and to inject faults, so you can build, test, demo and teach without a real plant.",
+      "Install the simulator with the Factory Simulation Suite installer (Windows, macOS or Linux), pair its gateway with your tenant once, then install this package into the same tenant."
+    ],
     "highlights": [
       {
         "title": "Ready-made devices on sims-gateway",
@@ -24,7 +28,8 @@
         "title": "Equipment that answers like the real thing",
         "body": "MQTT, Sparkplug B and a Unified Namespace. Bootcamp course 6."
       }
-    ]
+    ],
+    "screenshots": []
   },
   "pricing": {
     "model": "free",
@@ -59,7 +64,7 @@
         "image": ""
       },
       {
-        "text": "Install this package into the same tenant.",
+        "text": "Install this package (Plant Sim MQTT Factory@1.3.2.fuuz) into the same tenant.",
         "image": ""
       },
       {
