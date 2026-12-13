@@ -30,7 +30,16 @@
         "body": "Factory Sim MQTT Factory Package adds the devices, data flows and MQTT Factory Dashboard, already pointed at this simulator."
       }
     ],
-    "screenshots": []
+    "screenshots": [
+      {
+        "file": "images/photo-1.jpg",
+        "caption": "Reference photo: a factory floor full of connected production machines. Photo: MGR P on Unsplash."
+      },
+      {
+        "file": "images/photo-2.jpg",
+        "caption": "Reference photo: a row of automated machines in a modern plant. Photo: Daniel Miksha on Unsplash."
+      }
+    ]
   },
   "pricing": {
     "model": "free",
