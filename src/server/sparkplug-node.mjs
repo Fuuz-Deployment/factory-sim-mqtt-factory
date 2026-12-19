@@ -3,7 +3,8 @@
  *
  * Checklist (apps/mqtt-factory/PROTOCOL.md § 2), in the order it happens:
  *   CONNECT  clean session, Will = NDEATH (QoS 1, not retained) carrying only bdSeq; bdSeq is
- *            persisted (settings.bdSeq[edgeNode]) and goes up by one per CONNECT, 255 → 0
+ *            reserved durably in the bdSeq store (bdseq.mjs, keyed <group>/<edge>) before the CONNECT
+ *            and goes up by one per CONNECT, 255 → 0; a corrupt store refuses to connect
  *   SUB      NCMD and DCMD/+ (QoS 1) before any birth; STATE/<host> when a primary host is set
  *   NBIRTH   seq 0, bdSeq (same as the Will), Node Control/Rebirth (never aliased), node properties,
  *            template definitions
@@ -14,11 +15,22 @@
  *            error reply, so it shows in the log and the next DDATA still carries the old value)
  *   DDEATH   device offline / removed; NDEATH published before a clean DISCONNECT
  * Timestamps are real UTC milliseconds even under time acceleration.
+ *
+ * Session work (births, DATA, DDEATH, controls) runs through one serial queue per edge node, tied to
+ * the MQTT session it was queued for. A publish that fails (error, ack timeout, socket closed) aborts
+ * the task, marks the node unborn and drops the connection, so the reconnect does a clean NBIRTH +
+ * DBIRTHs: no DDATA can follow a DBIRTH the broker never accepted.
+ *
+ * Inbound commands are strict (each refusal is counted in `rejected` and logged at most every 5 s):
+ * retained NCMD/DCMD are ignored, payloads > 1 MB, commands carrying seq, metrics with no or several
+ * values, a datatype or value field that does not match the metric, unknown metrics or devices.
  */
 import { Conn, sleep } from './conn.mjs';
-import { DT, encode, decode, metricFor, setValue, getValue, datatypeOf } from '../sparkplug.mjs';
+import { DT, encode, decode, metricFor, setValue, getValue, datatypeOf, valueFieldOf, valueFieldsOf } from '../sparkplug.mjs';
 
 const NS = 'spBv1.0';
+const MAX_CMD = 1024 * 1024;
+const REJECT_LOG_MS = 5000;
 
 export class SparkplugNode {
   constructor(factory, edgeNode) {
@@ -33,6 +45,11 @@ export class SparkplugNode {
     this.offline = new Set();      /* devices sent a DDEATH (Sim_DeviceOffline) */
     this.hostOnline = false;
     this.lastState = 0;
+    this.q = Promise.resolve();    /* the serial session queue */
+    this.gen = 0;                  /* session generation: +1 on every connect and close */
+    this.sentQ = new Map();        /* 'device|metric' → quality last sent */
+    this.sentV = new Map();        /* 'device|metric' → value last sent (deadband) */
+    this.rejected = 0; this.rejLogAt = 0; this.rejSuppressed = 0;
     this.conn = this._newConn();
   }
 
@@ -45,17 +62,35 @@ export class SparkplugNode {
     return new Conn(this.f, {
       kind: 'Sparkplug B',
       clientId: () => this.f.clientId('spb', this.group, this.edgeNode),
-      info: () => ({ edgeNode: this.edgeNode, group: this.group, bdSeq: this.bdSeq, devices: this.devices().map(d => d.id).join(', ') }),
+      info: () => ({ edgeNode: this.edgeNode, group: this.group, bdSeq: this.bdSeq, devices: this.devices().map(d => d.id).join(', '), rejectedCommands: this.rejected }),
       will: () => {
-        this._group = this.f.groupId();
-        this.bdSeq = this.f.nextBdSeq(this.edgeNode);
+        const group = this.f.groupId();
+        const bd = this.f.nextBdSeq(group, this.edgeNode);   /* throws on a corrupt store: no CONNECT */
+        this._group = group; this.bdSeq = bd;
         this.seq = 0; this.born = false; this.hostOnline = false;
         return { topic: this.topic('NDEATH'), payload: this.deathPayload(), qos: 1, retain: false };
       },
       onConnect: c => this._onConnect(c),
-      onMessage: (t, p) => this._onMessage(t, p),
-      onClose: () => { this.born = false; }
+      onMessage: (t, p, packet, c) => this._onMessage(t, p, packet, c),
+      onClose: c => { if (c === this.conn) { this.born = false; this.gen++; } }
     });
+  }
+
+  /* Queue session work. A task queued for one session is skipped once that session is gone; a task that
+     throws (a failed publish) fails the session. Returns when the task has run. */
+  run(fn) {
+    const gen = this.gen;
+    this.q = this.q.then(async () => {
+      if (gen !== this.gen) { return; }
+      try { await fn(); }
+      catch (e) {
+        this.born = false;
+        if (this.conn.closing || this.conn.superseded) { return; }   /* shutting down / rebuilding */
+        this.conn.log('error', `Sparkplug ${this.edgeNode}: ${e.message}; dropping the session so the reconnect births cleanly`);
+        this.conn.fail(null, e.message);
+      }
+    });
+    return this.q;
   }
 
   start() { this.conn.open(); }
@@ -63,10 +98,12 @@ export class SparkplugNode {
   deathPayload() { return encode({ timestamp: Date.now(), metrics: [{ name: 'bdSeq', timestamp: Date.now(), datatype: DT.Int64, long_value: this.bdSeq }] }); }
 
   async _onConnect(c) {
+    if (c !== this.conn) { return; }
+    this.gen++;
     const subs = [this.topic('NCMD'), `${NS}/${this.group}/DCMD/${this.edgeNode}/+`];
     const s = this.f.settings();
     if (s.primaryHostId) { subs.push(`${NS}/STATE/${s.primaryHostId}`); if (s.legacyState) { subs.push(`STATE/${s.primaryHostId}`); } }
-    await c.subscribe(subs, 1);
+    await c.subscribe(subs, 1);   /* throws on a refused / downgraded SUBACK: the session fails */
     if (!s.primaryHostId) { await this.birth(); }
     /* with a primary host: the retained STATE arrives right after SUBSCRIBE and triggers the birth */
   }
@@ -81,13 +118,21 @@ export class SparkplugNode {
   }
 
   /* Metrics of one device: its tags, plus derived Template instance and DataSet metrics. */
-  deviceMetrics(d, birth) {
+  /* include(tag, v, key): data only, false = leave the tag out (report by exception) */
+  deviceMetrics(d, birth, include) {
     const out = [];
     const now = Date.now();
+    const always = this.f.settings().qualityProperty === 'always';
     for (const tag of d.tags) {
       const v = this.sim.get(tag.id);
       if (!v) { continue; }
-      out.push(metricFor(tag, v.value, { name: tag.address.metric, alias: this._alias(d.id, tag.address.metric), ts: v.ts, quality: v.quality, birth, unit: tag.unit }));
+      const k = d.id + '|' + tag.address.metric;
+      const q = v.quality || 'good';
+      if (include && !include(tag, v, k)) { continue; }
+      const prev = this.sentQ.get(k);
+      const withQuality = always || q !== 'good' || (!birth && prev !== undefined && prev !== 'good');
+      out.push(metricFor(tag, v.value, { name: tag.address.metric, alias: this._alias(d.id, tag.address.metric), ts: v.ts, quality: q, birth, unit: tag.unit, withQuality }));
+      this.sentQ.set(k, q); this.sentV.set(k, v.value);
     }
     const tpl = d.options.template;
     if (tpl?.name) {
@@ -134,11 +179,15 @@ export class SparkplugNode {
     return [...defs.values()];
   }
 
-  async birth() {
+  birth() { return this.run(() => this._birth()); }
+
+  async _birth() {
     if (!this.conn.connected) { return; }
+    if (this.f.settings().primaryHostId && !this.hostOnline) { return; }   /* gated: STATE online births */
     this.born = false;
     this.seq = 0;
     this.aliases.clear(); this.nextAlias = 1;
+    this.sentQ.clear(); this.sentV.clear();
     const now = Date.now();
     const id = this.sim.cfg.device.identity || {};
     const node = [
@@ -152,7 +201,7 @@ export class SparkplugNode {
       ...this.templateDefinitions()
     ];
     await this._pub('NBIRTH', null, { timestamp: now, seq: this.nextSeq(), metrics: node });
-    for (const d of this.devices()) { if (!this.offline.has(d.id)) { await this.dbirth(d); } }
+    for (const d of this.devices()) { if (!this.offline.has(d.id)) { await this._dbirth(d); } }
     this.born = true;
   }
 
@@ -167,20 +216,41 @@ export class SparkplugNode {
     ];
   }
 
-  async alarmData() {
-    if (!this.born || !this.conn.connected) { return; }
-    await this._pub('NDATA', null, { timestamp: Date.now(), seq: this.nextSeq(), metrics: this.alarmMetrics(false) });
+  alarmData() {
+    return this.run(async () => {
+      if (!this.born || !this.conn.connected) { return; }
+      await this._pub('NDATA', null, { timestamp: Date.now(), seq: this.nextSeq(), metrics: this.alarmMetrics(false) });
+    });
   }
 
-  async dbirth(d) {
+  /* queued DBIRTH / DDEATH of one device (structure changes); only while the node is born */
+  dbirth(d) { return this.run(async () => { if (this.born && d && !this.offline.has(d.id)) { await this._dbirth(d); } }); }
+  ddeath(deviceId) { return this.run(async () => { if (this.born) { await this._ddeath(deviceId); } }); }
+
+  async _dbirth(d) {
     await this._pub('DBIRTH', d.id, { timestamp: Date.now(), seq: this.nextSeq(), metrics: this.deviceMetrics(d, true) });
   }
 
-  async ddeath(deviceId) {
+  async _ddeath(deviceId) {
     await this._pub('DDEATH', deviceId, { timestamp: Date.now(), seq: this.nextSeq() });
   }
 
-  async data() {
+  data() { return this.run(() => this._data()); }
+
+  /* report by exception: a tag goes in DDATA when its value changed (beyond its deadband) or its quality did */
+  _changedFilter(d) {
+    const ch = this.f.changedSince(d.id);
+    return (tag, v, k) => {
+      if ((this.sentQ.get(k) ?? 'good') !== (v.quality || 'good')) { return true; }
+      if (!ch.has(tag.id)) { return false; }
+      const db = this.f.deadband(d.id, tag.address.metric);
+      const last = this.sentV.get(k);
+      if (db > 0 && typeof v.value === 'number' && typeof last === 'number') { return Math.abs(v.value - last) > db; }
+      return true;
+    };
+  }
+
+  async _data() {
     if (!this.born || !this.conn.connected) { return; }
     const l = this.sim.link();
     if (l.latencyMs) { await sleep(l.latencyMs); }
@@ -192,14 +262,16 @@ export class SparkplugNode {
       /* tck-id-operational-behavior-data-commands-rebirth-action-1: a Rebirth request arriving mid-cycle stops DATA at once */
       if (!this.born) { return; }
       if (this.offline.has(d.id)) { continue; }
-      let metrics = this.deviceMetrics(d, false);
-      if (onlyChanged) { const ch = this.f.changedSince(d.id); metrics = metrics.filter((m, i) => i >= d.tags.length || ch.has(d.tags[i].id)); if (!metrics.length) { continue; } }
+      const metrics = this.deviceMetrics(d, false, onlyChanged ? this._changedFilter(d) : null);
+      if (!metrics.length) { continue; }
       await this._pub('DDATA', d.id, { timestamp: Date.now(), seq: this.nextSeq(), metrics });
     }
   }
 
   /* Store-and-forward style back-fill: n historical points per device, spaced one interval apart. */
-  async historicalBurst(n) {
+  historicalBurst(n) { return this.run(() => this._historicalBurst(n)); }
+
+  async _historicalBurst(n) {
     if (!this.born) { return; }
     const step = +this.f.settings().publishIntervalMs || 10000;
     for (const d of this.devices()) {
@@ -218,66 +290,121 @@ export class SparkplugNode {
     let buf = encode(payload);
     if (l.error) { buf = buf.subarray(0, Math.max(1, buf.length >> 1)); this.conn.handle?.error('malformed ' + type + ' (protocolError fault)'); }
     const ok = await this.conn.publish(this.topic(type, device), buf, { qos: 0, retain: false });
-    if (ok && this.sim.log.on) {
+    if (!ok) { throw new Error(`${type} ${this.edgeNode}${device ? '/' + device : ''} was not published`); }
+    if (this.sim.log.on) {
       this.conn.log(l.error ? 'error' : 'out', `${type} ${this.edgeNode}${device ? '/' + device : ''} seq ${payload.seq ?? '-'}${payload.metrics ? ', ' + payload.metrics.length + ' metrics' : ''}${l.error ? ' (malformed)' : ''}`);
     }
     return ok;
   }
 
-  _onMessage(topic, payload) {
+  /* count a refused command; log it, but at most once per REJECT_LOG_MS */
+  _reject(why) {
+    this.rejected++;
+    const now = Date.now();
+    if (now - this.rejLogAt < REJECT_LOG_MS) { this.rejSuppressed++; return; }
+    const more = this.rejSuppressed;
+    this.rejLogAt = now; this.rejSuppressed = 0;
+    this.conn.log('error', `command rejected: ${why}${more ? ` (+${more} more rejected since the last log)` : ''} [${this.rejected} in total]`);
+  }
+
+  /* why a command metric's value does not fit datatype dt, or null when it does */
+  _badValue(m, dt) {
+    const f = valueFieldsOf(m);
+    if (f.length !== 1) { return f.length ? `${f.length} values (${f.join(', ')})` : 'no value'; }
+    if (m.datatype !== undefined && m.datatype !== null && m.datatype !== dt) { return `datatype ${m.datatype}, the metric is ${dt}`; }
+    const want = valueFieldOf(dt);
+    if (want && f[0] !== want && f[0] !== 'is_null') { return `${f[0]} for a datatype ${dt} metric (expected ${want})`; }
+    return null;
+  }
+
+  _onMessage(topic, payload, packet, conn) {
+    if (conn && conn !== this.conn) { return; }   /* a superseded session (takeover) */
     const s = this.f.settings();
     if (s.primaryHostId && (topic === `${NS}/STATE/${s.primaryHostId}` || topic === `STATE/${s.primaryHostId}`)) { return this._onState(topic, payload); }
-    let msg;
-    try { msg = decode(payload); } catch (e) { this.conn.log('error', `undecodable command on ${topic}: ${e.message}`); return; }
     const parts = topic.split('/');
     const type = parts[2];
-    this.conn.log('in', `${type} ${parts.slice(3).join('/')}: ${(msg.metrics || []).map(m => m.name ?? ('alias ' + m.alias)).join(', ')}`);
+    const where = `${type} ${parts.slice(3).join('/')}`;
+    if (type !== 'NCMD' && type !== 'DCMD') { return; }
+    if (!payload.length) { return; }   /* a retained command being cleared */
+    if (packet?.retain) { return this._reject(`${where} arrived retained (ignored: a retained command would replay on every connect; clear it on the broker)`); }
+    if (payload.length > MAX_CMD) { return this._reject(`${where}: ${payload.length} bytes, over the 1 MB limit`); }
+    let msg;
+    try { msg = decode(payload); } catch (e) { return this._reject(`${where}: undecodable payload (${e.message})`); }
+    if (msg.seq !== undefined && msg.seq !== null) { return this._reject(`${where}: carries seq ${msg.seq} (commands have no seq)`); }
+    const metrics = msg.metrics || [];
+    if (!metrics.length) { return this._reject(`${where}: no metrics`); }
+    this.conn.log('in', `${where}: ${metrics.map(m => m.name ?? ('alias ' + m.alias)).join(', ')}`);
     if (type === 'NCMD') {
-      const rb = (msg.metrics || []).find(m => m.name === 'Node Control/Rebirth' && m.boolean_value);
-      if (rb) {
+      let rebirth = false;
+      for (const m of metrics) {
+        if (m.name !== 'Node Control/Rebirth') { this._reject(`NCMD ${this.edgeNode}: ${m.name ?? 'alias ' + m.alias} is not a writable node metric`); continue; }
+        const bad = this._badValue(m, DT.Boolean);
+        if (bad) { this._reject(`NCMD ${this.edgeNode} Node Control/Rebirth: ${bad}`); continue; }
+        if (m.boolean_value) { rebirth = true; }
+      }
+      if (rebirth) {
         if (this.f.controlValue('Sim_IgnoreRebirth')) { this.conn.log('info', 'rebirth request ignored (Sim_IgnoreRebirth)'); return; }
-        /* stop DATA now (a publish cycle in progress checks born per device), then birth in the factory's
-           serial queue so no DATA interleaves with the NBIRTH/DBIRTH sequence (tck-id-…-rebirth-action-1/2) */
+        /* stop DATA now (a publish cycle in progress checks born per device), then birth in the session queue
+           so no DATA interleaves with the NBIRTH/DBIRTH sequence (tck-id-…-rebirth-action-1/2) */
         this.born = false;
-        this.f.serial(() => this.birth()).catch(e => this.conn.log('error', 'rebirth failed: ' + e.message));
+        this.birth();
       }
       return;
     }
-    if (type === 'DCMD') {
-      const deviceId = parts[4];
-      const d = this.devices().find(x => x.id === deviceId);
-      if (!d) { return; }
-      for (const m of msg.metrics || []) {
-        const name = m.name ?? [...this.aliases.entries()].find(([, a]) => a === Number(m.alias))?.[0]?.split('|')[1];
-        const tag = d.tags.find(t => t.address.metric === name);
-        if (!tag) { this.conn.log('error', `DCMD ${deviceId}: unknown metric ${name ?? m.alias}`); continue; }
-        try { this.sim.write(tag.id, getValue(m, datatypeOf(tag)), 'client'); this.conn.log('info', `DCMD ${deviceId}/${name} written`); }
-        catch (e) { this.conn.log('error', `DCMD ${deviceId}/${name} refused: ${e.message}`); }
-      }
+    const deviceId = parts[4];
+    const d = this.devices().find(x => x.id === deviceId);
+    if (!d) { return this._reject(`DCMD for unknown device ${deviceId}`); }
+    for (const m of metrics) {
+      const name = m.name ?? [...this.aliases.entries()].find(([k, a]) => a === Number(m.alias) && k.startsWith(deviceId + '|'))?.[0]?.split('|').slice(1).join('|');
+      const tag = d.tags.find(t => t.address.metric === name);
+      if (!tag) { this._reject(`DCMD ${deviceId}: unknown metric ${name ?? 'alias ' + m.alias}`); continue; }
+      const dt = datatypeOf(tag);
+      const bad = this._badValue(m, dt);
+      if (bad) { this._reject(`DCMD ${deviceId}/${name}: ${bad}`); continue; }
+      try { this.sim.write(tag.id, getValue(m, dt), 'client'); this.conn.log('info', `DCMD ${deviceId}/${name} written`); }
+      catch (e) { this._reject(`DCMD ${deviceId}/${name} refused: ${e.message}`); }
     }
   }
+
+  _badState(topic, why) { this.conn.log('error', `primary host STATE on ${topic} ignored: ${why}`); }
 
   _onState(topic, payload) {
     let online, ts;
     const text = payload.toString('utf8');
-    if (topic.startsWith(NS)) { try { const j = JSON.parse(text); online = !!j.online; ts = +j.timestamp || 0; } catch { return; } }
-    else { online = text.trim().toUpperCase() === 'ONLINE'; ts = Date.now(); }
+    if (!text.length) { return; }   /* retained STATE cleared */
+    if (topic.startsWith(NS + '/')) {
+      /* Sparkplug 3.0: {"online": <boolean>, "timestamp": <ms>} */
+      let j;
+      try { j = JSON.parse(text); } catch { return this._badState(topic, 'not JSON'); }
+      if (!j || typeof j !== 'object' || Array.isArray(j)) { return this._badState(topic, 'not a JSON object'); }
+      if (typeof j.online !== 'boolean') { return this._badState(topic, '"online" must be true or false'); }
+      if (!Number.isSafeInteger(j.timestamp) || j.timestamp < 0) { return this._badState(topic, '"timestamp" must be an integer of epoch ms'); }
+      online = j.online; ts = j.timestamp;
+    } else {
+      /* 2.2 legacy: the string ONLINE / OFFLINE */
+      const t = text.trim().toUpperCase();
+      if (t !== 'ONLINE' && t !== 'OFFLINE') { return this._badState(topic, 'legacy STATE must be ONLINE or OFFLINE'); }
+      online = t === 'ONLINE'; ts = Date.now();
+    }
     if (ts < this.lastState) { return; }
     this.lastState = ts;
     this.hostOnline = online;
     this.conn.log('in', `primary host ${this.f.settings().primaryHostId} ${online ? 'online' : 'offline'}`);
-    if (online && !this.born) { this.birth().catch(() => {}); }
+    if (online && !this.born) { this.birth(); }
     else if (!online && this.born) {
       /* spec: NDEATH, disconnect, then try (the next) server: here the same broker after the reconnect delay */
       this.born = false;
-      this.conn.publish(this.topic('NDEATH'), this.deathPayload(), { qos: 1 }).finally(() => this.conn.drop('primary host offline'));
+      const c = this.conn;
+      this.run(async () => { await c.publish(this.topic('NDEATH'), this.deathPayload(), { qos: 1 }); c.drop('primary host offline'); });
     }
   }
 
-  async setDeviceOffline(deviceId, off) {
-    if (!this.devices().some(d => d.id === deviceId)) { return; }
-    if (off && !this.offline.has(deviceId)) { this.offline.add(deviceId); if (this.born) { await this.ddeath(deviceId); } }
-    if (!off && this.offline.has(deviceId)) { this.offline.delete(deviceId); if (this.born) { await this.dbirth(this.devices().find(d => d.id === deviceId)); } }
+  setDeviceOffline(deviceId, off) {
+    return this.run(async () => {
+      if (!this.devices().some(d => d.id === deviceId)) { return; }
+      if (off && !this.offline.has(deviceId)) { this.offline.add(deviceId); if (this.born) { await this._ddeath(deviceId); } }
+      if (!off && this.offline.has(deviceId)) { this.offline.delete(deviceId); if (this.born) { await this._dbirth(this.devices().find(d => d.id === deviceId)); } }
+    });
   }
 
   /* A second session with the same client id: the broker kicks the old one, whose Will (old bdSeq) arrives after the new NBIRTH. */

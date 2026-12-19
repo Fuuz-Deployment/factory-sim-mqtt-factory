@@ -75,7 +75,7 @@ test('primary host: no births until STATE online (retained, JSON 3.0); offline â
 
 test('session takeover: the new NBIRTH has bdSeq + 1 and the old session\'s NDEATH carries the old bdSeq', async () => {
   await waitFor(m => m.topic === 'spBv1.0/ACME-Detroit/NBIRTH/Utilities-GW');
-  const before = sim.cfg.settings.bdSeq['Utilities-GW'];
+  const before = ctx.server.bdSeq('Utilities-GW');
   const from = msgs.length;
   sim.write('Sim_SessionTakeover', true, 'ui');
   /* wait for the takeover's own NBIRTH / NDEATH: one from just before the write (an earlier rebirth) can still

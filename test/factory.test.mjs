@@ -81,7 +81,9 @@ test('births: NBIRTH seq 0 with bdSeq and Rebirth, then a DBIRTH per device with
       seq = pb.seq;
     }
   }
-  assert.equal(sim.cfg.settings.bdSeq['Molding-GW'], 0, 'bdSeq persisted');
+  assert.equal(ctx.server.bdSeq('Molding-GW'), 0, 'bdSeq persisted in the store');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(tmp, 'bdseq.json'), 'utf8')).seq['ACME-Detroit/Molding-GW'], 0, 'bdseq.json keyed group/edge');
+  assert.equal(sim.cfg.settings.bdSeq?.['Molding-GW'], undefined, 'not in the settings');
 });
 
 test('IMM births carry the IMM template (definition in NBIRTH, instance in DBIRTH) and a DataSet', async () => {
@@ -176,7 +178,7 @@ test('NCMD Rebirth: NBIRTH again with seq 0 and the same bdSeq, then the DBIRTHs
   await rebirth();
   const { m, i } = await waitFor(x => x.topic === 'spBv1.0/ACME-Detroit/NBIRTH/Utilities-GW', 2000, from);
   assert.equal(dec(m).seq, 0);
-  assert.equal(metric(dec(m), 'bdSeq').long_value, sim.cfg.settings.bdSeq['Utilities-GW']);
+  assert.equal(metric(dec(m), 'bdSeq').long_value, ctx.server.bdSeq('Utilities-GW'));
   await waitFor(x => x.topic === 'spBv1.0/ACME-Detroit/DBIRTH/Utilities-GW/CMP-01', 2000, i);
   await waitFor(x => x.topic === 'spBv1.0/ACME-Detroit/DBIRTH/Utilities-GW/EM-01', 2000, i);
 
@@ -229,7 +231,7 @@ test('VDA 5050: retained ONLINE connection, state with headers, instantActions s
 });
 
 test('comm loss: Wills fire (NDEATH with the current bdSeq, UNS offline, VDA CONNECTIONBROKEN); reconnect births bdSeq + 1', async () => {
-  const bd = sim.cfg.settings.bdSeq['Molding-GW'];
+  const bd = ctx.server.bdSeq('Molding-GW');
   const from = msgs.length;
   const f = sim.injectFault({ target: 'device', type: 'commLoss' });
   const { m } = await waitFor(x => x.topic === 'spBv1.0/ACME-Detroit/NDEATH/Molding-GW', 3000, from);
@@ -242,7 +244,7 @@ test('comm loss: Wills fire (NDEATH with the current bdSeq, UNS offline, VDA CON
   sim.clearFault(f.id);
   const { m: nb } = await waitFor(x => x.topic === 'spBv1.0/ACME-Detroit/NBIRTH/Molding-GW', 3000, from);
   assert.equal(metric(dec(nb), 'bdSeq').long_value, (bd + 1) % 256);
-  assert.equal(sim.cfg.settings.bdSeq['Molding-GW'], (bd + 1) % 256);
+  assert.equal(ctx.server.bdSeq('Molding-GW'), (bd + 1) % 256);
 });
 
 test('power off: every session dies with its Will and stays down until power returns', async () => {

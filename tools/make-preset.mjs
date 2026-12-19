@@ -192,7 +192,7 @@ const preset = {
   settings: {
     publishIntervalMs: 10000, publishMode: 'all', mqttVersion: 4, groupId: '', defaultEdgeNode: 'Factory-GW', defaultStyles: ['sparkplug', 'uns'],
     aliases: true, primaryHostId: '', legacyState: false, unsPrefix: 'acme/detroit', unsEnvelope: 'envelope', unsTimestamp: 'ms',
-    vdaManufacturer: 'ACME-AGV', reconnectDelayMs: 2000, devices, bdSeq: {}
+    vdaManufacturer: 'ACME-AGV', reconnectDelayMs: 2000, devices
   }
 };
 

@@ -79,7 +79,10 @@ them by default and break them only when a fault asks it to (§8).
       exactly one metric `bdSeq` (Int64), **QoS 1, retain false** **[C 1, 2, 3]**.
 - [ ] `bdSeq` starts at 0 and increments by one on every new CONNECT, wrapping 255 to 0 **[C 1, 2]**.
       It must survive a process restart if we want hosts to see a "new session" correctly: persist the
-      last bdSeq to `/data` **[U, design choice]**.
+      last bdSeq to `/data` **[U, design choice]**. Implemented as a dedicated store (`/data/bdseq.json`,
+      keyed `<group>/<edge>`, outside the settings so presets / imports / resets cannot roll it back);
+      the next value is written and fsynced before CONNECT, and a corrupt store refuses to connect
+      rather than restarting at 0 (SIMULATOR.md § On the wire).
 - [ ] NDEATH carries no `seq` **[C 1, 3]**; a timestamp is allowed but hosts match on bdSeq, not time **[C 3]**.
 - [ ] Connected to only one broker at a time **[C 2]**.
 
@@ -91,7 +94,8 @@ them by default and break them only when a fault asks it to (§8).
 ### 2.4 Primary host gating (optional per edge node, off by default)
 - [ ] Wait for `{"online":true,"timestamp":<ms>}` on `spBv1.0/STATE/<host_id>` before NBIRTH/DBIRTH **[C 2]**;
       TCK `ID_MESSAGE_FLOW_EDGE_NODE_BIRTH_PUBLISH_PHID_WAIT` **[C 6]**.
-- [ ] Accept a STATE only if its timestamp >= the last one seen **[C 2]**.
+- [ ] Accept a STATE only if its timestamp >= the last one seen **[C 2]**. Parse strictly: `online` a JSON
+      boolean, `timestamp` a safe integer; anything else is ignored and logged **[U, design choice]**.
 - [ ] On `online:false` (newer timestamp): publish NDEATH, disconnect, then connect to the next server in
       the list **[C 2]** (the spec text is not fully consistent about the NDEATH step **[C 2]**).
 - [ ] STATE is retained (QoS 1, retain true) **[C 1]**, so the edge node gets it immediately on subscribe.
@@ -159,7 +163,14 @@ them by default and break them only when a fault asks it to (§8).
   19 Template, 20 PropertySet, 21 PropertySetList, 22–34 arrays (Int8Array … DateTimeArray).
   Arrays are packed little-endian in `bytes_value` **[C 3]**.
 - Quality is a property `Quality` (PropertyValue type 3 Int32): 0 BAD, 192 GOOD, 500 STALE; include
-  only when not GOOD **[C 3]**. This is how the sim-core `quality` field maps to Sparkplug.
+  only when not GOOD **[C 3]**. This is how the sim-core `quality` field maps to Sparkplug
+  (good 192, bad 0, uncertain 500). A host that saw BAD/STALE would keep it if the next value simply
+  came without the property, so the simulator also sends 192 once on the first message after the
+  return to good (`qualityProperty: always` sends it on every metric) **[U, design choice]**; a
+  quality-only change counts as a change for report by exception.
+- Inbound NCMD/DCMD: no `seq` on commands; a retained command is ignored (it would replay on every
+  connect); payload ≤ 1 MB; one value per metric whose datatype / value field matches the birth;
+  everything else is rejected, counted and logged (rate-limited) **[U, design choice]**.
 - Engineering units: not defined as well-known properties in the 3.0 text read **[C 3]**; `engUnit`,
   `engLow`, `engHigh` are used by Ignition MQTT Transmission/Engine as PropertySet keys **[U]**.
 - Protobuf is proto2; schema is Tahu `sparkplug_b/sparkplug_b.proto` **[C 3, 11]** (EPL-2.0 license; vendor it

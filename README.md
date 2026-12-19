@@ -45,3 +45,8 @@ device, its protocol and how to run it. A `vX.Y.Z` tag (matching `package.json`)
 `ghcr.io/fuuz-deployment/plant-sim-mqtt-factory:X.Y.Z` and publishes the release that the Factory Simulation
 Suite installs once Fuuz approves the version on the marketplace. It is built on the
 [Factory Simulation Suite SDK](https://github.com/Fuuz-Deployment/factory-sim-sdk).
+
+The simulator keeps its config and the Sparkplug `bdSeq` counter in its `/data` volume (`config.json`,
+`bdseq.json`). Keep the volume across upgrades so a new session never reuses a `bdSeq`; loading a preset or
+resetting the config does not reset the counter. SIMULATOR.md describes the session, command, quality,
+report-by-exception and UNS tombstone rules.

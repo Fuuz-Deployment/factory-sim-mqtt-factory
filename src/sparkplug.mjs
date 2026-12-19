@@ -30,8 +30,25 @@ export function datatypeOf(tag) {
   return tag.arrayLength ? ARRAY[s] : s;
 }
 
-/* Quality as the Sparkplug `Quality` property (Int32): 0 BAD, 192 GOOD, 500 STALE. Only sent when not GOOD. */
+/* Quality as the Sparkplug `Quality` property (Int32): 0 BAD, 192 GOOD, 500 STALE (sim-core "uncertain").
+   Sent when not GOOD, and once more (192) on the first message after a metric returns to GOOD, so a
+   host that saw BAD/STALE sees the recovery (setting qualityProperty "always": on every metric). */
 export const QUALITY = { good: 192, bad: 0, uncertain: 500 };
+
+/* the oneof value field each scalar datatype uses (inbound command checks) */
+export function valueFieldOf(dt) {
+  if (dt >= DT.Int8 && dt <= DT.UInt32 && dt !== DT.Int64) { return 'int_value'; }
+  if (dt === DT.Int64 || dt === DT.UInt64 || dt === DT.DateTime) { return 'long_value'; }
+  if (dt === DT.Float) { return 'float_value'; }
+  if (dt === DT.Double) { return 'double_value'; }
+  if (dt === DT.Boolean) { return 'boolean_value'; }
+  if (dt === DT.String || dt === DT.Text || dt === DT.UUID) { return 'string_value'; }
+  if (dt >= DT.Int8Array && dt <= DT.DateTimeArray) { return 'bytes_value'; }
+  return null;
+}
+const VALUE_FIELDS = ['int_value', 'long_value', 'float_value', 'double_value', 'boolean_value', 'string_value', 'bytes_value', 'dataset_value', 'template_value', 'extension_value'];
+/* the value fields a decoded metric carries (is_null counts as one) */
+export function valueFieldsOf(m) { const f = VALUE_FIELDS.filter(k => m[k] !== undefined && m[k] !== null); if (m.is_null) { f.push('is_null'); } return f; }
 
 /* Packed little-endian bytes for array datatypes (Sparkplug 3.0 § payload, arrays). */
 function packArray(dt, values) {
@@ -109,8 +126,9 @@ export function decode(buf) {
   return Payload.toObject(Payload.decode(buf), { longs: Number, bytes: Buffer, defaults: false, oneofs: false });
 }
 
-/* A metric for a sim tag. birth: include name, datatype and (if any) properties; data: alias only when aliased. */
-export function metricFor(tag, value, { name, alias, ts, quality, birth, unit }) {
+/* A metric for a sim tag. birth: include name, datatype and (if any) properties; data: alias only when aliased.
+   withQuality: send the Quality property (default: only when not good). */
+export function metricFor(tag, value, { name, alias, ts, quality, birth, unit, withQuality }) {
   const dt = datatypeOf(tag);
   const m = { timestamp: ts };
   if (birth || alias === undefined) { m.name = name; }
@@ -118,7 +136,7 @@ export function metricFor(tag, value, { name, alias, ts, quality, birth, unit })
   if (birth) { m.datatype = dt; }   /* spec: datatype in births, omitted in DATA */
   setValue(m, dt, value);
   const keys = [], values = [];
-  if (quality && quality !== 'good') { keys.push('Quality'); values.push({ type: DT.Int32, int_value: QUALITY[quality] ?? 0 }); }
+  if (withQuality ?? (quality && quality !== 'good')) { keys.push('Quality'); values.push({ type: DT.Int32, int_value: QUALITY[quality || 'good'] ?? 0 }); }
   if (birth && unit) { keys.push('engUnit'); values.push({ type: DT.String, string_value: unit }); }
   if (birth && tag.range?.min !== undefined) { keys.push('engLow'); values.push({ type: DT.Double, double_value: +tag.range.min }); }
   if (birth && tag.range?.max !== undefined) { keys.push('engHigh'); values.push({ type: DT.Double, double_value: +tag.range.max }); }

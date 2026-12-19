@@ -17,6 +17,7 @@
 import { SparkplugNode } from './sparkplug-node.mjs';
 import { UnsDevice } from './uns.mjs';
 import { VdaAgv } from './vda5050.mjs';
+import { BdSeqStore } from './bdseq.mjs';
 import { sleep } from './conn.mjs';
 
 export const STYLES = ['sparkplug', 'uns', 'vda5050'];
@@ -24,17 +25,20 @@ export const ENVELOPES = ['envelope', 'bare', 'umh', 'object'];
 export const CONTROLS = ['Sim_SeqGap', 'Sim_IgnoreRebirth', 'Sim_HistoricalBurst', 'Sim_ReconnectStorm', 'Sim_RetainedFlood', 'Sim_RetainedClear', 'Sim_SessionTakeover', 'Sim_DeviceOffline'];
 
 export const DEFAULT_SETTINGS = {
-  brokerUrl: '', username: '', password: '', mqttVersion: 4, keepaliveS: 30, reconnectDelayMs: 2000,
-  clientIdPrefix: 'plant-sims', publishIntervalMs: 10000, publishMode: 'all',
+  brokerUrl: '', username: '', password: '', mqttVersion: 4, keepaliveS: 30, reconnectDelayMs: 2000, reconnectMaxDelayMs: 60000,
+  opTimeoutMs: 10000, clientIdPrefix: 'plant-sims', publishIntervalMs: 10000, publishMode: 'all',
   groupId: '', defaultEdgeNode: 'Factory-GW', defaultStyles: ['sparkplug', 'uns'], aliases: true,
-  primaryHostId: '', legacyState: false,
-  unsPrefix: 'acme/detroit', unsEnvelope: 'envelope', unsTimestamp: 'ms',
+  primaryHostId: '', legacyState: false, qualityProperty: 'changes',
+  unsPrefix: 'acme/detroit', unsEnvelope: 'envelope', unsTimestamp: 'ms', unsMeta: false,
   vdaInterface: 'uagv', vdaMajor: 'v2', vdaManufacturer: 'ACME-AGV',
-  devices: {}, bdSeq: {}
+  devices: {}
 };
 
-/* keys whose change needs a full reconnect (everything except rates and the persisted bdSeq) */
-const SOFT_KEYS = new Set(['publishIntervalMs', 'publishMode', 'bdSeq', 'reconnectDelayMs']);
+/* keys whose change needs no reconnect (rates, payload options read on every publish; bdSeq is the 1.4.x
+   settings copy, only read once as the starting point of the bdSeq store) */
+const SOFT_KEYS = new Set(['publishIntervalMs', 'publishMode', 'bdSeq', 'reconnectDelayMs', 'reconnectMaxDelayMs', 'opTimeoutMs', 'qualityProperty', 'unsMeta']);
+
+const isDeadband = x => typeof x === 'number' && Number.isFinite(x) && x >= 0;
 
 const ID = /^[A-Za-z0-9_-]+$/;
 export const slug = s => String(s).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
@@ -46,6 +50,9 @@ export function validateSettings(s) {
   if (![4, 5].includes(+v.mqttVersion)) { errs.push('mqttVersion must be 4 (3.1.1) or 5'); }
   if (!(+v.publishIntervalMs >= 100)) { errs.push('publishIntervalMs must be >= 100'); }
   if (!['all', 'changed'].includes(v.publishMode)) { errs.push('publishMode must be all or changed'); }
+  if (!['changes', 'always'].includes(v.qualityProperty)) { errs.push('qualityProperty must be changes or always'); }
+  if (!(+v.reconnectMaxDelayMs >= 100)) { errs.push('reconnectMaxDelayMs must be >= 100'); }
+  if (!(+v.opTimeoutMs >= 100)) { errs.push('opTimeoutMs must be >= 100'); }
   if (!ENVELOPES.includes(v.unsEnvelope)) { errs.push('unsEnvelope must be one of ' + ENVELOPES.join(', ')); }
   if (!['ms', 'iso'].includes(v.unsTimestamp)) { errs.push('unsTimestamp must be ms or iso'); }
   for (const k of ['groupId', 'defaultEdgeNode', 'primaryHostId']) { if (v[k] && !ID.test(v[k])) { errs.push(`${k}: only letters, digits, _ and - (no + / # .)`); } }
@@ -58,6 +65,9 @@ export function validateSettings(s) {
       if (o.edgeNode && !ID.test(o.edgeNode)) { errs.push(`devices.${d}.edgeNode: only letters, digits, _ and -`); }
       if (o.envelope && !ENVELOPES.includes(o.envelope)) { errs.push(`devices.${d}.envelope must be one of ${ENVELOPES.join(', ')}`); }
       if (o.unsPath && /[+#]/.test(o.unsPath)) { errs.push(`devices.${d}.unsPath: no + or #`); }
+      if (o.deadband !== undefined && !isDeadband(o.deadband) && !(o.deadband && typeof o.deadband === 'object' && !Array.isArray(o.deadband) && Object.values(o.deadband).every(isDeadband))) {
+        errs.push(`devices.${d}.deadband must be a number >= 0 or { <metric>: number >= 0 }`);
+      }
     }
   }
   return errs;
@@ -73,6 +83,7 @@ export function validateAddress(tag) {
   return errs;
 }
 
+/* opts: { brokerUrl, bdSeqFile } (bdSeqFile: where the bdSeq store lives; none = in memory only) */
 export async function startServer(sim, opts = {}) {
   const f = new Factory(sim, opts);
   await f.start();
@@ -80,8 +91,10 @@ export async function startServer(sim, opts = {}) {
 }
 
 export class Factory {
-  constructor(sim, { brokerUrl } = {}) {
+  constructor(sim, { brokerUrl, bdSeqFile } = {}) {
     this.sim = sim;
+    this.bdSeqStore = new BdSeqStore(bdSeqFile || null);
+    this.carry = new Map();         /* device → UNS retained topics handed from the old session to the new one (rebuild) */
     this.envBroker = brokerUrl || process.env.BROKER_URL || 'mqtt://localhost:1883';
     this.nodes = new Map(); this.uns = new Map(); this.vda = new Map();
     this.changed = { spb: new Set(), uns: new Set() };
@@ -131,12 +144,16 @@ export class Factory {
     return typeof v === 'number' ? v : (v ? 1 : 0);
   }
 
-  nextBdSeq(edge) {
-    const s = this.settings();
-    const last = s.bdSeq?.[edge];
-    const next = last === undefined || last === null ? 0 : (+last + 1) % 256;
-    this.sim.setSettings({ bdSeq: { ...(s.bdSeq || {}), [edge]: next } });
-    return next;
+  /* the bdSeq for the next CONNECT of group/edge, reserved durably first (throws if the store is corrupt) */
+  nextBdSeq(group, edge) { return this.bdSeqStore.reserve(group, edge, this.sim.cfg.settings?.bdSeq?.[edge]); }
+  /* the bdSeq of the current (or last) session of an edge node */
+  bdSeq(edge, group = this.groupId()) { return this.bdSeqStore.last(group, edge); }
+
+  /* absolute deadband of a device metric for report by exception (devices.<id>.deadband: number or { metric: number }) */
+  deadband(deviceId, metric) {
+    const db = this.settings().devices?.[deviceId]?.deadband;
+    if (typeof db === 'number') { return db; }
+    return +(db?.[metric]) || 0;
   }
 
   changedSince(_deviceId, ch = 'spb') { return this.changed[ch]; }
@@ -151,20 +168,27 @@ export class Factory {
 
   _ensure(d) {
     if (d.styles.includes('sparkplug') && !this.nodes.has(d.edgeNode)) { const n = new SparkplugNode(this, d.edgeNode); this.nodes.set(d.edgeNode, n); n.start(); }
-    if (d.styles.includes('uns') && !this.uns.has(d.id)) { const u = new UnsDevice(this, d); this.uns.set(d.id, u); u.start(); }
+    if (d.styles.includes('uns') && !this.uns.has(d.id)) { const u = new UnsDevice(this, d, this.carry.get(d.id)); this.carry.delete(d.id); this.uns.set(d.id, u); u.start(); }
     if (d.styles.includes('vda5050') && !this.vda.has(d.id)) { const v = new VdaAgv(this, d); this.vda.set(d.id, v); v.start(); }
   }
 
-  async stopAll() {
+  async stopAll(retired = new Set()) {
     const all = [...this.nodes.values(), ...this.uns.values(), ...this.vda.values()];
     this.nodes.clear(); this.uns.clear(); this.vda.clear();
-    await Promise.all(all.map(x => x.stop().catch(() => {})));
+    await Promise.all(all.map(x => x.stop(retired.has(x) ? { retired: true } : undefined).catch(() => {})));
   }
 
   async rebuild(why) {
     this.sim.log.add({ dir: 'info', summary: 'reconnecting every session: ' + why });
     this._devices = null;
-    await this.stopAll();
+    /* UNS retained topics: a device that is gone (or no longer UNS) clears its topics now, on its old session;
+       the others hand theirs to the new session, which clears the ones it no longer uses (path / envelope change) */
+    const keep = new Set(this.devices().filter(d => d.styles.includes('uns')).map(d => d.id));
+    const retired = new Set();
+    for (const [id, u] of this.uns) {
+      if (keep.has(id)) { this.carry.set(id, u.published); } else { await u.retire().catch(() => {}); retired.add(u); }
+    }
+    await this.stopAll(retired);
     this.build();
   }
 
@@ -264,14 +288,14 @@ export class Factory {
     for (const t of [e.tag, e.prev]) { if (t?.address?.device) { touched.add(t.address.device); } }
     for (const id of touched) {
       const was = before.get(id), now = after.get(id);
-      /* Sparkplug: the metric set changed, so the device is re-born (DDEATH + DBIRTH) */
+      /* Sparkplug: the metric set changed, so the device is re-born (DDEATH + DBIRTH), in the node's session queue */
       if (was?.styles.includes('sparkplug')) { const n = this.nodes.get(was.edgeNode); if (n?.born) { await n.ddeath(id); } }
       if (now) {
         this._ensure(now);
         if (now.styles.includes('sparkplug')) { const n = this.nodes.get(now.edgeNode); if (n?.born && !n.offline.has(id)) { await n.dbirth(now); } }
         if (now.styles.includes('uns')) { await this.uns.get(id)?.publishAll(); }
       } else {
-        const u = this.uns.get(id); if (u) { this.uns.delete(id); await u.stop(); }
+        const u = this.uns.get(id); if (u) { this.uns.delete(id); await u.retire().catch(() => {}); await u.stop({ retired: true }); }
         const a = this.vda.get(id); if (a) { this.vda.delete(id); await a.stop(); }
       }
     }
