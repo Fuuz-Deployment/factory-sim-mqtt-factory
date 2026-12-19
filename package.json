@@ -1,6 +1,6 @@
 {
   "name": "factory-sim-mqtt-factory",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
   "description": "MQTT factory simulator: 10 devices publishing Sparkplug B 3.0, UNS JSON and VDA 5050 to a Mosquitto broker, with the shared config UI.",
