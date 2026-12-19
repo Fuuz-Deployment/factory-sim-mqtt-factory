@@ -13,5 +13,17 @@
   "bundles": [
     "bootcamp-301",
     "protocols"
-  ]
+  ],
+  "env": {
+    "PRESET": "factory-10",
+    "BROKER_URL": "mqtt://localhost:1883"
+  },
+  "fuuz": {
+    "package": "Plant Sim MQTT Factory",
+    "packageVersion": "1.3.2",
+    "dashboardRoute": "/simsMqtt/plantSimMqttFactoryDashboard",
+    "devices": [
+      "simsMqttFactory"
+    ]
+  }
 }

@@ -259,7 +259,7 @@ Recommendations for the simulator (design, [U]):
 | Sparkplug payload helper | `sparkplug-payload` 1.0.3 (protobufjs ^6, `long` ^4) **[C 13]** | Usable for the *test* decoder; old dependencies, so do not build on it. |
 | Edge-node session | **Write our own thin layer** | `sparkplug-client` 3.2.4 (last published 2023-09-06, mqtt ^4) **[C 13]**: from its source, `bdSeq` never increments (always 0), Will is QoS 0, no STATE / primary host support, Rebirth is left to the app **[C 12]**. It fails several TCK assertions as is. |
 | Reference to compare against | node-red-contrib-mqtt-sparkplug-plus 3.1.1: edge node with aliases, templates, primary host wait; runs the TCK edge profile in CI **[C 14]** | Good to read for behavior and as an independent edge node in tests. |
-| In-process broker for unit tests | `aedes` 1.2.0 (Node >= 20) **[C 13]** | Lets `npm test` run without Docker; the real broker in compose stays Mosquitto. |
+| In-process broker for unit tests | `aedes` 1.2.0 (Node >= 20) **[C 13]** | Lets `npm test` run without a broker; the real broker is a separate Mosquitto. |
 | VDA 5050 types | `vda-5050-lib` (npm) has 2.0 TypeScript types **[U, search result only]** | Optional; the JSON schemas [9] are enough. |
 
 Existing simulators reviewed (none covers our needs): swoehrl-mw/sparkplug-simulator (YAML nodes/devices,

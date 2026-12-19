@@ -1,6 +1,6 @@
 /*
  * MQTT factory simulator: a factory of devices publishing Sparkplug B 3.0, plain-JSON UNS and
- * VDA 5050 to an MQTT broker (Mosquitto in compose, or any broker via BROKER_URL / the brokerUrl setting).
+ * VDA 5050 to an MQTT broker (the suite's shared broker on localhost:1883, or any broker via BROKER_URL / the brokerUrl setting).
  * See ../README.md and PROTOCOL.md.
  */
 import fs from 'node:fs';
