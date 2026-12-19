@@ -1,25 +1,23 @@
 # mqtt-factory: acceptance checklist
 
-Run on the host with Docker (wave 3). `npm test` already covers the Sparkplug, UNS and VDA 5050
+Run on the host with the suite's shared MQTT broker up (localhost:1883). `npm test` already covers the Sparkplug, UNS and VDA 5050
 behavior against an in-process aedes broker (MQTT 3.1.1 only); this list is what needs the real
 broker and real consumers.
 
 ## 1. Broker and stack
-- [ ] `docker compose -f apps/mqtt-factory/docker-compose.yml up -d --build` starts `mqtt-broker` and `mqtt-factory`.
-- [ ] `docker compose … run --rm mqtt-broker mosquitto -c /mosquitto/config/mosquitto.conf --test-config` passes
-      (also for `mosquitto-password.conf` and `mosquitto-tls.conf`). The 2.0-style options are deprecated in 2.1: note any warnings.
+- [ ] Turn it on in the fuuz-sim dashboard (or from source `BROKER_URL=mqtt://localhost:1883 UI_PORT=7051 npm start`): it connects to the broker.
 - [ ] UI on http://localhost:7051: 10 devices' metrics are live; Clients shows 16 MQTT sessions
       (4 Sparkplug edge nodes, 10 UNS devices, 2 VDA 5050 AGVs).
 - [ ] `mosquitto_sub -t 'spBv1.0/#' -v` and `-t 'acme/detroit/#' -v` show traffic every 10 s.
-- [ ] Restart the broker container: every session reconnects (new bdSeq), retained UNS values survive (persistence).
+- [ ] Restart the broker: every session reconnects (new bdSeq), retained UNS values survive (persistence).
 - [ ] MQTT 5: set Protocol settings → MQTT version 5.0; sessions reconnect (Clean Start, Session Expiry 0). (aedes cannot test this.)
-- [ ] Password profile: wrong password → connection refused shown on the Clients / Log pages; right password → connects.
-- [ ] TLS profile with a private CA (`NODE_EXTRA_CA_CERTS` on the factory) → `mqtts://mqtt-broker:8883` connects.
+- [ ] A broker that asks for a password: wrong password → connection refused shown on the Clients / Log pages; right password → connects.
+- [ ] A TLS broker with a private CA (`NODE_EXTRA_CA_CERTS` on the factory) → `mqtts://…:8883` connects.
 
 ## 2. Sparkplug host: the Fuuz gateway (target) and Ignition MQTT Engine (reference)
 Open question (PROTOCOL.md § 11): whether the Fuuz MQTT connector is a Sparkplug primary host, a
 listener, or plain MQTT. Record what it does.
-- [ ] The Fuuz gateway (on the plant-floor network) connects to `mqtt://172.30.0.51:1883` and sees group
+- [ ] The Fuuz gateway (in Docker next to the broker) connects to `mqtt://mqtt-broker:1883` and sees group
       `ACME-Detroit`, 4 edge nodes, 10 devices, with values and units.
 - [ ] Writes from the host to `ASM-01/MachSpeed` arrive (DCMD) and come back in the next DDATA.
 - [ ] Rebirth from the host → NBIRTH + DBIRTHs.

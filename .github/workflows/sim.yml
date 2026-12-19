@@ -4,8 +4,8 @@ on:
   pull_request:
   workflow_dispatch:
     inputs: { release: { type: boolean, default: false, description: 'release the version in package.json' } }
-permissions: { contents: write, packages: write }
+permissions: { contents: write }
 jobs:
   sim:
-    uses: Fuuz-Deployment/factory-sim-sdk/.github/workflows/sim.yml@v1
+    uses: Fuuz-Deployment/factory-sim-sdk/.github/workflows/sim.yml@v2
     with: { windows: true, python: false, release: "${{ inputs.release == true }}" }

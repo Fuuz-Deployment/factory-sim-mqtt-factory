@@ -23,19 +23,16 @@ same method as below:
 | msgs/s, changed / all mode | 109.6 / 1313 | 109.5 / 1308 | 109.5 / 1306 |
 | CPU, changed / all mode | 2.4 % / 3.0 % | 2.9 % / 4.0 % | 3.3–3.7 % / 4.6–5.3 % |
 | RSS, changed / all mode | 83 / 108 MB | 110 / 137 MB | 122–126 / 146–215 MB |
-| Docker image | 264 MB | 293 MB | 372 MB |
 
 - Startup: almost all of the extra 400 ms is loading `effect/Schema` (306–325 ms alone; `schemas.ts` 352–360 ms).
   The settings are validated before the first connect, so loading it later would not help.
-- The image no longer ships effect's sources, type declarations, source maps and AI docs (Dockerfile build stage):
-  that took it from 371 MB to 293 MB. The image starts and reports `healthy`.
 - The publish path is main's code again; the per-publish benchmark was not re-run.
 - The Sparkplug TCK has not been run on this simulator, before or after the pilot (ACCEPTANCE.md still lists it).
 
 ## How it runs
 
 - Node 22.18+ runs `.ts` files directly, because type stripping is on by default. There is no build step and no
-  `dist/`, and the Dockerfile is unchanged apart from `CMD ["node", "src/main.ts"]`. `engines` is now `>=22.18`.
+  `dist/`: it starts with `node src/main.ts`. `engines` is now `>=22.18`.
 - `tsconfig.json` sets `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`,
   `erasableSyntaxOnly`, `verbatimModuleSyntax`, `noUnusedLocals` and `noEmit`.
   - `erasableSyntaxOnly` is what makes type stripping safe: no enums, no namespaces, no parameter properties.
@@ -134,10 +131,6 @@ before, 862–880 ms after.
 **Install size.** `node_modules/effect` is 75 MB on disk, of which 20 MB is `.js`. The rest is `.d.ts`, source maps
 and the ai-docs.
 
-**Docker.** Both images were built with the unchanged Dockerfile (`node:22-alpine`, `npm ci --omit=dev`) on the pc's
-engine. The image grew from 264 MB before to 372 MB after (+107 MB), almost all of it the `effect` package. The
-pilot image starts, connects as before and reports `healthy`. The test images were removed afterwards.
-
 ## Behaviour changes
 
 None that the tests or the protocol can see. Small differences:
@@ -169,9 +162,9 @@ None that the tests or the protocol can see. Small differences:
 - **Cost.**
   - Startup is about 2.2× slower: +450 ms, most of it module loading.
   - Memory is about 1.5× and CPU per publish about 1.5×.
-  - The `effect` package is 75 MB on disk and adds 107 MB to the image (264 → 372 MB).
+  - The `effect` package is 75 MB on disk.
 
-  None of this matters for one simulator at these rates. It adds up for a dozen containers on one gateway.
+  None of this matters for one simulator at these rates. It adds up for a dozen simulators on one computer.
 - **Stack traces.** An error from a fiber shows Effect's internals and the span of the `Effect.fn` instead of the
   caller. `Cause.squash` loses the structure, and a thrown defect inside `Effect.gen` surfaces as a "die". Debugging
   takes knowing `Cause`.

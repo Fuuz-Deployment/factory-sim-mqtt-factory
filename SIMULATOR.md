@@ -7,9 +7,9 @@ AGVs. Every metric is published **every 10 seconds** (adjustable). Protocol rese
 
 | | |
 |---|---|
-| Broker (compose) | `eclipse-mosquitto:2.1.4-alpine` at `172.30.0.51`: 1883 MQTT, 9001 websockets, 8883 TLS (opt-in) |
-| Factory | `172.30.0.52`, config UI on host port **7051**; an MQTT client, no protocol port |
-| Default broker | `BROKER_URL=mqtt://mqtt-broker:1883`, or the **Broker URL** setting (any broker) |
+| Broker | the suite's shared MQTT broker, in Docker next to the Fuuz gateway: `mqtt://localhost:1883` from this computer, `mqtt://mqtt-broker:1883` from the gateway |
+| Factory | config UI on port **7051** under the fuuz-sim app; an MQTT client, no protocol port |
+| Default broker | `BROKER_URL` (the fuuz-sim app sets `mqtt://localhost:1883`; the same is the default from source), or the **Broker URL** setting (any broker) |
 
 ## The default factory (`presets/factory-10.json`)
 
@@ -42,7 +42,7 @@ Protocol settings → Publish interval.
 **Sparkplug B 3.0** (`spBv1.0/<group>/…`, group = `groupId` setting, else the device name `ACME-Detroit`):
 - One MQTT session per edge node, clean session, Will = NDEATH (QoS 1, not retained) with `bdSeq`.
   `bdSeq` goes up by one on every CONNECT (255 → 0). It lives in its own store, `bdseq.json` next to
-  the config file (`/data/bdseq.json` in Docker; `BDSEQ_FILE` overrides), keyed `<group>/<edge node>`,
+  the config file (`STATE_FILE`'s folder; `BDSEQ_FILE` overrides), keyed `<group>/<edge node>`,
   and the next value is written and fsynced **before** the CONNECT that uses it. Settings, presets,
   config import and reset never touch it, so a bdSeq is never reused and a late NDEATH cannot be
   matched to a newer session. A corrupt store is not reset: Sparkplug sessions refuse to connect and
@@ -137,25 +137,23 @@ Changing anything but the rates, timeouts, `qualityProperty` and `unsMeta` recon
 
 ## Broker
 
-- Default `mosquitto.conf`: anonymous, 1883 + websockets 9001, persistence (retained values survive
-  a broker restart). Choose another with `MQTT_BROKER_CONFIG`.
-- Passwords: `MQTT_BROKER_CONFIG=mosquitto-password.conf`, then create the file in the data volume:
-  `docker compose -f apps/mqtt-factory/docker-compose.yml run --rm mqtt-broker mosquitto_passwd -c -b /mosquitto/data/passwd factory <test-password>`
-  and set the same username / password in Protocol settings.
-- TLS: `MQTT_BROKER_CONFIG=mosquitto-tls.conf`, certificates in `mosquitto/certs/` (gitignored),
-  broker URL `mqtts://mqtt-broker:8883`.
-- `mosquitto/config` and `mosquitto/certs` are copied into a local broker image (not bind-mounted, so
-  the stack also runs from Windows against Docker Engine in WSL). After editing a config or adding
-  certificates, rebuild it: `docker compose up -d --build mqtt-broker`.
+- The suite's shared MQTT broker runs in Docker next to the Fuuz gateway, which reaches it as `mqtt-broker:1883`;
+  the simulator, on the host, publishes to `mqtt://localhost:1883`. The fuuz-sim app starts the broker before
+  the simulator.
+- Any other broker works: set `BROKER_URL` or Protocol settings → Broker URL, plus `username` / `password`
+  if it asks for them, and `mqtts://` for TLS (`NODE_EXTRA_CA_CERTS` for a private CA).
 - Mosquitto is not "Sparkplug Aware": a host that connects after the births has to send NCMD Rebirth.
 
 ## Run
 
 ```
-cd sims && npm install && npm run build
-BROKER_URL=mqtt://localhost:1883 node apps/mqtt-factory/src/main.mjs   # UI on http://localhost:8080
-npm test -w @plant-sim/mqtt-factory                                      # in-process aedes broker, ~20 s
-docker compose up -d --build            # from source, on the plant-floor network
+npm ci                                               # Node.js 22.18 or newer (runs the .ts files directly)
+BROKER_URL=mqtt://localhost:1883 node src/main.ts    # or `npm start`; UI on http://localhost:8080
+npm test                                             # tsc, then the tests against an in-process aedes broker, ~20 s
 ```
-Watch it with `mosquitto_sub -h localhost -t '#' -v` (inside the broker container) or MQTT Explorer
+It reads `BROKER_URL` (default `mqtt://localhost:1883`), `BDSEQ_FILE`, and the core's `UI_PORT`, `PRESET`
+(default `factory-10`), `STATE_FILE`, `DEVICE_NAME`. The fuuz-sim app starts it with the environment in
+[install/sim.json](install/sim.json), UI on 7051.
+
+Watch it with `mosquitto_sub -h localhost -t '#' -v` or MQTT Explorer
 (decodes Sparkplug B).
