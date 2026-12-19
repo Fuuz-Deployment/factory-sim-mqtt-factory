@@ -133,8 +133,9 @@ test('UNS: retained envelope values, online status, a late subscriber gets the c
   const got = [];
   late.on('message', (t, p, pk) => got.push({ t, p: p.toString(), retain: pk.retain }));
   await late.subscribeAsync('acme/detroit/molding/line1/imm-01/#');
-  const isCt = x => x.t === 'acme/detroit/molding/line1/imm-01/Cycle/CycleTime';
-  /* the retained copy arrives first; wait for it rather than a fixed time (a slow CI runner missed 150 ms) */
+  /* the retained copy, not a live update: a live publish can reach a new subscriber before the retained one does */
+  const isCt = x => x.t === 'acme/detroit/molding/line1/imm-01/Cycle/CycleTime' && x.retain;
+  /* wait for it rather than a fixed time (a slow CI runner missed 150 ms) */
   for (let t0 = Date.now(); !got.some(isCt) && Date.now() - t0 < 3000;) { await sleep(25); }
   await sleep(100);
   await late.endAsync();

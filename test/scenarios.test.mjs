@@ -102,7 +102,10 @@ test('device offline: DDEATH and UNS offline for that device only, DBIRTH when i
   await waitFor(x => x.topic === 'spBv1.0/ACME-Detroit/DDEATH/Molding-GW/IMM-02', 3000, from);
   await waitFor(x => x.topic === 'acme/detroit/molding/line1/imm-02/_status' && JSON.parse(x.payload.toString()).value === 'offline', 3000, from);
   await sleep(INTERVAL * 3);
-  const late = msgs.slice(from + 2);
+  /* a DDATA cycle already running when the device went offline finishes before the DDEATH (one serial queue), so
+     count only what was published after the DDEATH */
+  const dd = msgs.findIndex((x, i) => i >= from && x.topic === 'spBv1.0/ACME-Detroit/DDEATH/Molding-GW/IMM-02');
+  const late = msgs.slice(dd + 1);
   assert.equal(late.filter(x => x.topic === 'spBv1.0/ACME-Detroit/DDATA/Molding-GW/IMM-02').length, 0, 'no DDATA while offline');
   assert.ok(late.some(x => x.topic === 'spBv1.0/ACME-Detroit/DDATA/Molding-GW/IMM-01'), 'the others carry on');
   const back = msgs.length;
