@@ -20,7 +20,9 @@
 import type { IPublishPacket } from 'mqtt';
 import { jsonValue } from '@fuuz-sims/sdk';
 import type { Sim, TagValue } from '@fuuz-sims/sdk';
+import { Effect } from 'effect';
 import { Conn, sleep } from './conn.ts';
+import type { SubscribeError } from './errors.ts';
 import type { Device, DeviceTag, Factory } from './index.ts';
 
 const Q: Record<string, string> = { good: 'GOOD', bad: 'BAD', uncertain: 'UNCERTAIN' };
@@ -56,11 +58,14 @@ export class UnsDevice {
   env(): string { return this.device()?.options.envelope || this.f.settings().unsEnvelope || 'envelope'; }
   start(): void { this.conn.open(); }
 
-  async _onConnect(c: Conn): Promise<void> {
-    await c.subscribe([this.base() + '/+/cmd', this.base() + '/+/+/cmd', this.base() + '/+/+/+/cmd'], 1);
-    if (await c.publish(this.base() + '/_status', this.status('online'), { qos: 1, retain: true })) { this.published.add(this.base() + '/_status'); }
-    this.sentQ.clear(); this.sentV.clear();
-    await this.publishAll(true);
+  /* session setup (in the session scope) */
+  _onConnect(c: Conn): Effect.Effect<void, SubscribeError> {
+    return Effect.gen({ self: this }, function* () {
+      yield* c.subscribe([this.base() + '/+/cmd', this.base() + '/+/+/cmd', this.base() + '/+/+/+/cmd'], 1);
+      if (yield* c.publishE(this.base() + '/_status', this.status('online'), { qos: 1, retain: true })) { this.published.add(this.base() + '/_status'); }
+      this.sentQ.clear(); this.sentV.clear();
+      yield* Effect.promise(() => this.publishAll(true));
+    });
   }
 
   ts(ms: number): number | string { return this.f.settings().unsTimestamp === 'iso' ? new Date(ms).toISOString() : ms; }

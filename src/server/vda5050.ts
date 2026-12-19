@@ -10,7 +10,9 @@
  * manufacturer, serialNumber. State fields come from the AGV's tags by metric name (see METRICS).
  */
 import type { Sim, Tag } from '@fuuz-sims/sdk';
+import { Effect } from 'effect';
 import { Conn, sleep } from './conn.ts';
+import type { SubscribeError } from './errors.ts';
 import type { Device, Factory } from './index.ts';
 
 const VERSION = '2.1.0';
@@ -65,10 +67,13 @@ export class VdaAgv {
 
   tagFor(name: Field): Tag | null { return this.device()?.tags.find(x => x.address.metric === METRICS[name]) || null; }
 
-  async _onConnect(c: Conn): Promise<void> {
-    await c.subscribe([this.base() + '/order', this.base() + '/instantActions'], 0);
-    await c.publish(this.base() + '/connection', JSON.stringify(this.header('connection', true, { connectionState: 'ONLINE' })), { qos: 1, retain: true });
-    await this.publishState();
+  /* session setup (in the session scope) */
+  _onConnect(c: Conn): Effect.Effect<void, SubscribeError> {
+    return Effect.gen({ self: this }, function* () {
+      yield* c.subscribe([this.base() + '/order', this.base() + '/instantActions'], 0);
+      yield* c.publishE(this.base() + '/connection', JSON.stringify(this.header('connection', true, { connectionState: 'ONLINE' })), { qos: 1, retain: true });
+      yield* Effect.promise(() => this.publishState());
+    });
   }
 
   state(): Record<string, unknown> {

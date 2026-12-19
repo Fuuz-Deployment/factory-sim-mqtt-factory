@@ -18,7 +18,9 @@ import type { Link, Sim, Tag, TagValue } from '@fuuz-sims/sdk';
 import { SparkplugNode } from './sparkplug-node.ts';
 import { UnsDevice } from './uns.ts';
 import { VdaAgv } from './vda5050.ts';
-import { BdSeqStore } from './bdseq.ts';
+import { Cause, Exit } from 'effect';
+import { BdSeq, makeRuntime } from './runtime.ts';
+import type { FactoryRuntime } from './runtime.ts';
 import { sleep } from './conn.ts';
 import type { Conn } from './conn.ts';
 
@@ -125,7 +127,7 @@ type Channel = 'spb' | 'uns';
 
 export class Factory {
   readonly sim: Sim;
-  readonly bdSeqStore: BdSeqStore;
+  readonly rt: FactoryRuntime;          /* Effect runtime: logger → sim log, the bdSeq store service */
   readonly carry = new Map<string, Set<string>>();   /* device → UNS retained topics handed from the old session to the new one (rebuild) */
   readonly envBroker: string;
   readonly nodes = new Map<string, SparkplugNode>();
@@ -144,7 +146,7 @@ export class Factory {
 
   constructor(sim: Sim, { brokerUrl, bdSeqFile }: FactoryOptions = {}) {
     this.sim = sim;
-    this.bdSeqStore = new BdSeqStore(bdSeqFile || null);
+    this.rt = makeRuntime(sim, bdSeqFile || null);
     this.envBroker = brokerUrl || process.env.BROKER_URL || 'mqtt://localhost:1883';
     this._bind();
   }
@@ -187,9 +189,14 @@ export class Factory {
   }
 
   /* the bdSeq for the next CONNECT of group/edge, reserved durably first (throws if the store is corrupt) */
-  nextBdSeq(group: string, edge: string): number { return this.bdSeqStore.reserve(group, edge, (this.sim.cfg.settings?.bdSeq as Record<string, unknown> | undefined)?.[edge]); }
+  nextBdSeq(group: string, edge: string): number {
+    const legacy = (this.sim.cfg.settings?.bdSeq as Record<string, unknown> | undefined)?.[edge];
+    const exit = this.rt.runSyncExit(BdSeq.use(s => s.reserve(group, edge, legacy)));
+    if (Exit.isSuccess(exit)) { return exit.value; }
+    throw Cause.squash(exit.cause);   /* BdSeqUnavailable: the message says why */
+  }
   /* the bdSeq of the current (or last) session of an edge node */
-  bdSeq(edge: string, group: string = this.groupId()): number | undefined { return this.bdSeqStore.last(group, edge); }
+  bdSeq(edge: string, group: string = this.groupId()): number | undefined { return this.rt.runSync(BdSeq.useSync(s => s.last(group, edge))); }
 
   /* absolute deadband of a device metric for report by exception (devices.<id>.deadband: number or { metric: number }) */
   deadband(deviceId: string, metric: string): number {
@@ -266,6 +273,7 @@ export class Factory {
     for (const [ev, fn] of this.handlers) { this.sim.off(ev, fn); }
     await this.busy;
     await this.stopAll();
+    await this.rt.dispose();
   }
 
   /* ── reacting to the core ── */
