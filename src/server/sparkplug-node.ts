@@ -1,9 +1,9 @@
 /*
- * sparkplug-node.mjs — one Sparkplug B 3.0 edge node: one MQTT session carrying its devices.
+ * sparkplug-node.ts — one Sparkplug B 3.0 edge node: one MQTT session carrying its devices.
  *
  * Checklist (apps/mqtt-factory/PROTOCOL.md § 2), in the order it happens:
  *   CONNECT  clean session, Will = NDEATH (QoS 1, not retained) carrying only bdSeq; bdSeq is
- *            reserved durably in the bdSeq store (bdseq.mjs, keyed <group>/<edge>) before the CONNECT
+ *            reserved durably in the bdSeq store (bdseq.ts, keyed <group>/<edge>) before the CONNECT
  *            and goes up by one per CONNECT, 255 → 0; a corrupt store refuses to connect
  *   SUB      NCMD and DCMD/+ (QoS 1) before any birth; STATE/<host> when a primary host is set
  *   NBIRTH   seq 0, bdSeq (same as the Will), Node Control/Rebirth (never aliased), node properties,
@@ -25,45 +25,60 @@
  * retained NCMD/DCMD are ignored, payloads > 1 MB, commands carrying seq, metrics with no or several
  * values, a datatype or value field that does not match the metric, unknown metrics or devices.
  */
-import { Conn, sleep } from './conn.mjs';
-import { DT, encode, decode, metricFor, setValue, getValue, datatypeOf, valueFieldOf, valueFieldsOf } from '../sparkplug.mjs';
+import type { IPublishPacket } from 'mqtt';
+import type { Sim } from '@fuuz-sims/sdk';
+import { Conn, sleep } from './conn.ts';
+import type { Will } from './conn.ts';
+import { decodeCommand, decodeLegacyState, decodeState } from './schemas.ts';
+import { DT, encode, decode, metricFor, setValue, getValue, datatypeOf, valueFieldOf, valueFieldsOf } from '../sparkplug.ts';
+import type { Metric, SpbPayload } from '../sparkplug.ts';
+import type { Device, Factory } from './index.ts';
 
 const NS = 'spBv1.0';
 const MAX_CMD = 1024 * 1024;
 const REJECT_LOG_MS = 5000;
 
+type Include = (tag: Device['tags'][number], v: { value: unknown; quality?: string }, key: string) => boolean;
+
 export class SparkplugNode {
-  constructor(factory, edgeNode) {
+  readonly f: Factory;
+  readonly sim: Sim;
+  readonly edgeNode: string;
+  seq = 0;
+  bdSeq: number | null = null;
+  born = false;
+  readonly aliases = new Map<string, number>();   /* 'device|metric' → alias */
+  nextAlias = 1;
+  readonly offline = new Set<string>();           /* devices sent a DDEATH (Sim_DeviceOffline) */
+  hostOnline = false;
+  lastState = 0;
+  pendingGap = 0;
+  q: Promise<void> = Promise.resolve();           /* the serial session queue */
+  gen = 0;                                        /* session generation: +1 on every connect and close */
+  readonly sentQ = new Map<string, string>();     /* 'device|metric' → quality last sent */
+  readonly sentV = new Map<string, unknown>();    /* 'device|metric' → value last sent (deadband) */
+  rejected = 0; rejLogAt = 0; rejSuppressed = 0;
+  _group: string | undefined = undefined;
+  conn: Conn;
+
+  constructor(factory: Factory, edgeNode: string) {
     this.f = factory;
     this.sim = factory.sim;
     this.edgeNode = edgeNode;
-    this.seq = 0;
-    this.bdSeq = null;
-    this.born = false;
-    this.aliases = new Map();      /* 'device|metric' → alias */
-    this.nextAlias = 1;
-    this.offline = new Set();      /* devices sent a DDEATH (Sim_DeviceOffline) */
-    this.hostOnline = false;
-    this.lastState = 0;
-    this.q = Promise.resolve();    /* the serial session queue */
-    this.gen = 0;                  /* session generation: +1 on every connect and close */
-    this.sentQ = new Map();        /* 'device|metric' → quality last sent */
-    this.sentV = new Map();        /* 'device|metric' → value last sent (deadband) */
-    this.rejected = 0; this.rejLogAt = 0; this.rejSuppressed = 0;
     this.conn = this._newConn();
   }
 
   /* the group this session connected with: a rename must still close the old session under the old group */
-  get group() { return this._group || this.f.groupId(); }
-  topic(type, device) { return `${NS}/${this.group}/${type}/${this.edgeNode}${device ? '/' + device : ''}`; }
-  devices() { return this.f.devicesOf(this.edgeNode).filter(d => d.styles.includes('sparkplug')); }
+  get group(): string { return this._group || this.f.groupId(); }
+  topic(type: string, device?: string | null): string { return `${NS}/${this.group}/${type}/${this.edgeNode}${device ? '/' + device : ''}`; }
+  devices(): Device[] { return this.f.devicesOf(this.edgeNode).filter(d => d.styles.includes('sparkplug')); }
 
-  _newConn() {
+  _newConn(): Conn {
     return new Conn(this.f, {
       kind: 'Sparkplug B',
       clientId: () => this.f.clientId('spb', this.group, this.edgeNode),
       info: () => ({ edgeNode: this.edgeNode, group: this.group, bdSeq: this.bdSeq, devices: this.devices().map(d => d.id).join(', '), rejectedCommands: this.rejected }),
-      will: () => {
+      will: (): Will => {
         const group = this.f.groupId();
         const bd = this.f.nextBdSeq(group, this.edgeNode);   /* throws on a corrupt store: no CONNECT */
         this._group = group; this.bdSeq = bd;
@@ -78,7 +93,7 @@ export class SparkplugNode {
 
   /* Queue session work. A task queued for one session is skipped once that session is gone; a task that
      throws (a failed publish) fails the session. Returns when the task has run. */
-  run(fn) {
+  run(fn: () => Promise<unknown>): Promise<void> {
     const gen = this.gen;
     this.q = this.q.then(async () => {
       if (gen !== this.gen) { return; }
@@ -86,18 +101,18 @@ export class SparkplugNode {
       catch (e) {
         this.born = false;
         if (this.conn.closing || this.conn.superseded) { return; }   /* shutting down / rebuilding */
-        this.conn.log('error', `Sparkplug ${this.edgeNode}: ${e.message}; dropping the session so the reconnect births cleanly`);
-        this.conn.fail(null, e.message);
+        this.conn.log('error', `Sparkplug ${this.edgeNode}: ${(e as Error).message}; dropping the session so the reconnect births cleanly`);
+        this.conn.fail(null, (e as Error).message);
       }
     });
     return this.q;
   }
 
-  start() { this.conn.open(); }
+  start(): void { this.conn.open(); }
 
-  deathPayload() { return encode({ timestamp: Date.now(), metrics: [{ name: 'bdSeq', timestamp: Date.now(), datatype: DT.Int64, long_value: this.bdSeq }] }); }
+  deathPayload(): Buffer { return encode({ timestamp: Date.now(), metrics: [{ name: 'bdSeq', timestamp: Date.now(), datatype: DT.Int64, long_value: this.bdSeq }] }); }
 
-  async _onConnect(c) {
+  async _onConnect(c: Conn): Promise<void> {
     if (c !== this.conn) { return; }
     this.gen++;
     const subs = [this.topic('NCMD'), `${NS}/${this.group}/DCMD/${this.edgeNode}/+`];
@@ -108,9 +123,9 @@ export class SparkplugNode {
     /* with a primary host: the retained STATE arrives right after SUBSCRIBE and triggers the birth */
   }
 
-  nextSeq() { const s = this.seq; this.seq = (this.seq + 1) % 256; return s; }
+  nextSeq(): number { const s = this.seq; this.seq = (this.seq + 1) % 256; return s; }
 
-  _alias(device, metric) {
+  _alias(device: string, metric: string): number | undefined {
     if (!this.f.settings().aliases) { return undefined; }
     const k = device + '|' + metric;
     if (!this.aliases.has(k)) { this.aliases.set(k, this.nextAlias++); }
@@ -119,8 +134,8 @@ export class SparkplugNode {
 
   /* Metrics of one device: its tags, plus derived Template instance and DataSet metrics. */
   /* include(tag, v, key): data only, false = leave the tag out (report by exception) */
-  deviceMetrics(d, birth, include) {
-    const out = [];
+  deviceMetrics(d: Device, birth: boolean, include?: Include | null): Metric[] {
+    const out: Metric[] = [];
     const now = Date.now();
     const always = this.f.settings().qualityProperty === 'always';
     for (const tag of d.tags) {
@@ -137,9 +152,9 @@ export class SparkplugNode {
     const tpl = d.options.template;
     if (tpl?.name) {
       const members = d.tags.filter(t => (tpl.members || []).includes(t.address.metric));
-      const m = { timestamp: now, datatype: DT.Template, template_value: {
+      const m: Metric = { timestamp: now, datatype: DT.Template, template_value: {
         template_ref: tpl.name, is_definition: false, version: '1',
-        metrics: members.map(t => { const v = this.sim.get(t.id); return setValue({ name: t.address.metric, timestamp: v.ts, datatype: datatypeOf(t) }, datatypeOf(t), v.value); })
+        metrics: members.map(t => { const v = this.sim.get(t.id)!; return setValue<Metric>({ name: t.address.metric, timestamp: v.ts, datatype: datatypeOf(t) }, datatypeOf(t), v.value); })
       } };
       const alias = this._alias(d.id, tpl.metric || 'Summary');
       if (birth || alias === undefined) { m.name = tpl.metric || 'Summary'; }
@@ -150,11 +165,11 @@ export class SparkplugNode {
     const ds = d.options.dataset;
     if (ds?.metric) {
       const rows = this.f.datasetRows(d.id);
-      const m = { timestamp: now, datatype: DT.DataSet, dataset_value: {
+      const m: Metric = { timestamp: now, datatype: DT.DataSet, dataset_value: {
         num_of_columns: 1 + (ds.columns || []).length,
         columns: ['Cycle', ...(ds.columns || [])],
         types: [DT.UInt64, ...(ds.columns || []).map(() => DT.Double)],
-        rows: rows.map(r => ({ elements: [{ long_value: r[0] }, ...r.slice(1).map(x => ({ double_value: +x || 0 }))] }))
+        rows: rows.map(r => ({ elements: [{ long_value: r[0] as number }, ...r.slice(1).map(x => ({ double_value: Number(x) || 0 }))] }))
       } };
       const alias = this._alias(d.id, ds.metric);
       if (birth || alias === undefined) { m.name = ds.metric; }
@@ -165,23 +180,23 @@ export class SparkplugNode {
     return out;
   }
 
-  templateDefinitions() {
-    const defs = new Map();
+  templateDefinitions(): Metric[] {
+    const defs = new Map<string, Metric>();
     for (const d of this.devices()) {
       const tpl = d.options.template;
       if (!tpl?.name || defs.has(tpl.name)) { continue; }
       const members = d.tags.filter(t => (tpl.members || []).includes(t.address.metric));
       defs.set(tpl.name, { name: tpl.name, timestamp: Date.now(), datatype: DT.Template, template_value: {
         is_definition: true, version: '1', parameters: [],
-        metrics: members.map(t => setValue({ name: t.address.metric, datatype: datatypeOf(t) }, datatypeOf(t), datatypeOf(t) === DT.String ? '' : (datatypeOf(t) === DT.Boolean ? false : 0)))
+        metrics: members.map(t => setValue<Metric>({ name: t.address.metric, datatype: datatypeOf(t) }, datatypeOf(t), datatypeOf(t) === DT.String ? '' : (datatypeOf(t) === DT.Boolean ? false : 0)))
       } });
     }
     return [...defs.values()];
   }
 
-  birth() { return this.run(() => this._birth()); }
+  birth(): Promise<void> { return this.run(() => this._birth()); }
 
-  async _birth() {
+  async _birth(): Promise<void> {
     if (!this.conn.connected) { return; }
     if (this.f.settings().primaryHostId && !this.hostOnline) { return; }   /* gated: STATE online births */
     this.born = false;
@@ -190,8 +205,8 @@ export class SparkplugNode {
     this.sentQ.clear(); this.sentV.clear();
     const now = Date.now();
     const id = this.sim.cfg.device.identity || {};
-    const node = [
-      { name: 'bdSeq', timestamp: now, datatype: DT.Int64, long_value: this.bdSeq },
+    const node: Metric[] = [
+      { name: 'bdSeq', timestamp: now, datatype: DT.Int64, long_value: this.bdSeq! },
       { name: 'Node Control/Rebirth', timestamp: now, datatype: DT.Boolean, boolean_value: false },
       { name: 'Node Control/Scan Rate', timestamp: now, datatype: DT.Int64, long_value: +this.f.settings().publishIntervalMs || 10000 },
       { name: 'Properties/Hardware Make', timestamp: now, datatype: DT.String, string_value: id.vendor || 'plant-sims' },
@@ -206,17 +221,17 @@ export class SparkplugNode {
   }
 
   /* The factory's active alarms as node metrics (NBIRTH, then NDATA whenever they change). */
-  alarmMetrics(birth) {
+  alarmMetrics(birth: boolean): Metric[] {
     const active = this.sim.alarms.list().filter(a => a.active);
     const now = Date.now();
-    const mk = (name, dt, v) => { const alias = this._alias('', name); const m = setValue({ timestamp: now }, dt, v); if (birth || alias === undefined) { m.name = name; } if (birth) { m.datatype = dt; } if (alias !== undefined) { m.alias = alias; } return m; };
+    const mk = (name: string, dt: number, v: unknown): Metric => { const alias = this._alias('', name); const m = setValue<Metric>({ timestamp: now }, dt, v); if (birth || alias === undefined) { m.name = name; } if (birth) { m.datatype = dt; } if (alias !== undefined) { m.alias = alias; } return m; };
     return [
       mk('Alarms/Active', DT.Int32, active.length),
       mk('Alarms/Summary', DT.String, active.map(a => `${a.code} ${a.text}`).join('; '))
     ];
   }
 
-  alarmData() {
+  alarmData(): Promise<void> {
     return this.run(async () => {
       if (!this.born || !this.conn.connected) { return; }
       await this._pub('NDATA', null, { timestamp: Date.now(), seq: this.nextSeq(), metrics: this.alarmMetrics(false) });
@@ -224,21 +239,21 @@ export class SparkplugNode {
   }
 
   /* queued DBIRTH / DDEATH of one device (structure changes); only while the node is born */
-  dbirth(d) { return this.run(async () => { if (this.born && d && !this.offline.has(d.id)) { await this._dbirth(d); } }); }
-  ddeath(deviceId) { return this.run(async () => { if (this.born) { await this._ddeath(deviceId); } }); }
+  dbirth(d: Device | null | undefined): Promise<void> { return this.run(async () => { if (this.born && d && !this.offline.has(d.id)) { await this._dbirth(d); } }); }
+  ddeath(deviceId: string): Promise<void> { return this.run(async () => { if (this.born) { await this._ddeath(deviceId); } }); }
 
-  async _dbirth(d) {
+  async _dbirth(d: Device): Promise<void> {
     await this._pub('DBIRTH', d.id, { timestamp: Date.now(), seq: this.nextSeq(), metrics: this.deviceMetrics(d, true) });
   }
 
-  async _ddeath(deviceId) {
+  async _ddeath(deviceId: string): Promise<void> {
     await this._pub('DDEATH', deviceId, { timestamp: Date.now(), seq: this.nextSeq() });
   }
 
-  data() { return this.run(() => this._data()); }
+  data(): Promise<void> { return this.run(() => this._data()); }
 
   /* report by exception: a tag goes in DDATA when its value changed (beyond its deadband) or its quality did */
-  _changedFilter(d) {
+  _changedFilter(d: Device): Include {
     const ch = this.f.changedSince(d.id);
     return (tag, v, k) => {
       if ((this.sentQ.get(k) ?? 'good') !== (v.quality || 'good')) { return true; }
@@ -250,7 +265,7 @@ export class SparkplugNode {
     };
   }
 
-  async _data() {
+  async _data(): Promise<void> {
     if (!this.born || !this.conn.connected) { return; }
     const l = this.sim.link();
     if (l.latencyMs) { await sleep(l.latencyMs); }
@@ -269,9 +284,9 @@ export class SparkplugNode {
   }
 
   /* Store-and-forward style back-fill: n historical points per device, spaced one interval apart. */
-  historicalBurst(n) { return this.run(() => this._historicalBurst(n)); }
+  historicalBurst(n: number): Promise<void> { return this.run(() => this._historicalBurst(n)); }
 
-  async _historicalBurst(n) {
+  async _historicalBurst(n: number): Promise<void> {
     if (!this.born) { return; }
     const step = +this.f.settings().publishIntervalMs || 10000;
     for (const d of this.devices()) {
@@ -285,7 +300,7 @@ export class SparkplugNode {
     }
   }
 
-  async _pub(type, device, payload) {
+  async _pub(type: string, device: string | null, payload: SpbPayload): Promise<boolean> {
     const l = this.sim.link();
     let buf = encode(payload);
     if (l.error) { buf = buf.subarray(0, Math.max(1, buf.length >> 1)); this.conn.handle?.error('malformed ' + type + ' (protocolError fault)'); }
@@ -298,7 +313,7 @@ export class SparkplugNode {
   }
 
   /* count a refused command; log it, but at most once per REJECT_LOG_MS */
-  _reject(why) {
+  _reject(why: string): void {
     this.rejected++;
     const now = Date.now();
     if (now - this.rejLogAt < REJECT_LOG_MS) { this.rejSuppressed++; return; }
@@ -308,7 +323,7 @@ export class SparkplugNode {
   }
 
   /* why a command metric's value does not fit datatype dt, or null when it does */
-  _badValue(m, dt) {
+  _badValue(m: Metric, dt: number): string | null {
     const f = valueFieldsOf(m);
     if (f.length !== 1) { return f.length ? `${f.length} values (${f.join(', ')})` : 'no value'; }
     if (m.datatype !== undefined && m.datatype !== null && m.datatype !== dt) { return `datatype ${m.datatype}, the metric is ${dt}`; }
@@ -317,7 +332,7 @@ export class SparkplugNode {
     return null;
   }
 
-  _onMessage(topic, payload, packet, conn) {
+  _onMessage(topic: string, payload: Buffer, packet?: IPublishPacket, conn?: Conn): void {
     if (conn && conn !== this.conn) { return; }   /* a superseded session (takeover) */
     const s = this.f.settings();
     if (s.primaryHostId && (topic === `${NS}/STATE/${s.primaryHostId}` || topic === `STATE/${s.primaryHostId}`)) { return this._onState(topic, payload); }
@@ -328,11 +343,11 @@ export class SparkplugNode {
     if (!payload.length) { return; }   /* a retained command being cleared */
     if (packet?.retain) { return this._reject(`${where} arrived retained (ignored: a retained command would replay on every connect; clear it on the broker)`); }
     if (payload.length > MAX_CMD) { return this._reject(`${where}: ${payload.length} bytes, over the 1 MB limit`); }
-    let msg;
-    try { msg = decode(payload); } catch (e) { return this._reject(`${where}: undecodable payload (${e.message})`); }
-    if (msg.seq !== undefined && msg.seq !== null) { return this._reject(`${where}: carries seq ${msg.seq} (commands have no seq)`); }
-    const metrics = msg.metrics || [];
-    if (!metrics.length) { return this._reject(`${where}: no metrics`); }
+    let msg: SpbPayload;
+    try { msg = decode(payload); } catch (e) { return this._reject(`${where}: undecodable payload (${(e as Error).message})`); }
+    const cmd = decodeCommand(msg);   /* schemas.ts Command: no seq, at least one metric */
+    if (!cmd.ok) { return this._reject(`${where}: ${cmd.error}`); }
+    const metrics = cmd.value;
     this.conn.log('in', `${where}: ${metrics.map(m => m.name ?? ('alias ' + m.alias)).join(', ')}`);
     if (type === 'NCMD') {
       let rebirth = false;
@@ -351,7 +366,7 @@ export class SparkplugNode {
       }
       return;
     }
-    const deviceId = parts[4];
+    const deviceId = parts[4]!;
     const d = this.devices().find(x => x.id === deviceId);
     if (!d) { return this._reject(`DCMD for unknown device ${deviceId}`); }
     for (const m of metrics) {
@@ -362,29 +377,26 @@ export class SparkplugNode {
       const bad = this._badValue(m, dt);
       if (bad) { this._reject(`DCMD ${deviceId}/${name}: ${bad}`); continue; }
       try { this.sim.write(tag.id, getValue(m, dt), 'client'); this.conn.log('info', `DCMD ${deviceId}/${name} written`); }
-      catch (e) { this._reject(`DCMD ${deviceId}/${name} refused: ${e.message}`); }
+      catch (e) { this._reject(`DCMD ${deviceId}/${name} refused: ${(e as Error).message}`); }
     }
   }
 
-  _badState(topic, why) { this.conn.log('error', `primary host STATE on ${topic} ignored: ${why}`); }
+  _badState(topic: string, why: string): void { this.conn.log('error', `primary host STATE on ${topic} ignored: ${why}`); }
 
-  _onState(topic, payload) {
-    let online, ts;
+  _onState(topic: string, payload: Buffer): void {
+    let online: boolean, ts: number;
     const text = payload.toString('utf8');
     if (!text.length) { return; }   /* retained STATE cleared */
     if (topic.startsWith(NS + '/')) {
-      /* Sparkplug 3.0: {"online": <boolean>, "timestamp": <ms>} */
-      let j;
-      try { j = JSON.parse(text); } catch { return this._badState(topic, 'not JSON'); }
-      if (!j || typeof j !== 'object' || Array.isArray(j)) { return this._badState(topic, 'not a JSON object'); }
-      if (typeof j.online !== 'boolean') { return this._badState(topic, '"online" must be true or false'); }
-      if (!Number.isSafeInteger(j.timestamp) || j.timestamp < 0) { return this._badState(topic, '"timestamp" must be an integer of epoch ms'); }
-      online = j.online; ts = j.timestamp;
+      /* Sparkplug 3.0: {"online": <boolean>, "timestamp": <ms>} (schemas.ts State) */
+      const st = decodeState(text);
+      if (!st.ok) { return this._badState(topic, st.error); }
+      online = st.value.online; ts = st.value.timestamp;
     } else {
       /* 2.2 legacy: the string ONLINE / OFFLINE */
-      const t = text.trim().toUpperCase();
-      if (t !== 'ONLINE' && t !== 'OFFLINE') { return this._badState(topic, 'legacy STATE must be ONLINE or OFFLINE'); }
-      online = t === 'ONLINE'; ts = Date.now();
+      const legacy = decodeLegacyState(text);
+      if (legacy === null) { return this._badState(topic, 'legacy STATE must be ONLINE or OFFLINE'); }
+      online = legacy; ts = Date.now();
     }
     if (ts < this.lastState) { return; }
     this.lastState = ts;
@@ -399,16 +411,16 @@ export class SparkplugNode {
     }
   }
 
-  setDeviceOffline(deviceId, off) {
+  setDeviceOffline(deviceId: string, off: boolean): Promise<void> {
     return this.run(async () => {
       if (!this.devices().some(d => d.id === deviceId)) { return; }
       if (off && !this.offline.has(deviceId)) { this.offline.add(deviceId); if (this.born) { await this._ddeath(deviceId); } }
-      if (!off && this.offline.has(deviceId)) { this.offline.delete(deviceId); if (this.born) { await this._dbirth(this.devices().find(d => d.id === deviceId)); } }
+      if (!off && this.offline.has(deviceId)) { this.offline.delete(deviceId); if (this.born) { await this._dbirth(this.devices().find(d => d.id === deviceId)!); } }
     });
   }
 
   /* A second session with the same client id: the broker kicks the old one, whose Will (old bdSeq) arrives after the new NBIRTH. */
-  takeover() {
+  takeover(): Conn {
     const old = this.conn;
     old.superseded = true;
     this.conn = this._newConn();
@@ -416,7 +428,7 @@ export class SparkplugNode {
     return old;
   }
 
-  async stop() {
+  async stop(): Promise<void> {
     /* NDEATH before DISCONNECT (3.1.1); over 5.0 the DISCONNECT also carries reason 0x04 Disconnect with Will
        Message (tck-id-payloads-ndeath-will-message-publisher-disconnect-mqtt50) */
     const v5 = +this.f.settings().mqttVersion === 5;

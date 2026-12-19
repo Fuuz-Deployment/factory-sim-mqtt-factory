@@ -1,5 +1,5 @@
 /*
- * uns.mjs — plain-JSON Unified Namespace publishing for one device (its own MQTT connection, so
+ * uns.ts — plain-JSON Unified Namespace publishing for one device (its own MQTT connection, so
  * its Last Will marks exactly that device offline).
  *
  *   <prefix>/<devicePath>/<metric>          retained, every publish interval, one message per metric
@@ -17,21 +17,31 @@
  * so subscribers do not keep seeing stale tags. Tombstones need a live connection (best effort).
  * Commands: retained /cmd messages and payloads over 1 MB are ignored.
  */
-import { Conn, sleep } from './conn.mjs';
+import type { IPublishPacket } from 'mqtt';
 import { jsonValue } from '@fuuz-sims/sdk';
+import type { Sim, TagValue } from '@fuuz-sims/sdk';
+import { Conn, sleep } from './conn.ts';
+import { unsCommandValue } from './schemas.ts';
+import type { Device, DeviceTag, Factory } from './index.ts';
 
-const Q = { good: 'GOOD', bad: 'BAD', uncertain: 'UNCERTAIN' };
+const Q: Record<string, string> = { good: 'GOOD', bad: 'BAD', uncertain: 'UNCERTAIN' };
 const MAX_CMD = 1024 * 1024;
 
 export class UnsDevice {
+  readonly f: Factory;
+  readonly sim: Sim;
+  readonly deviceId: string;
+  readonly published: Set<string>;
+  readonly sentQ = new Map<string, string>(); readonly sentV = new Map<string, unknown>();   /* tag id → quality / value last published */
+  sessBase: string | null = null;                   /* the device path this session connected with */
+  readonly conn: Conn;
+
   /* published: retained topics an earlier session of this device left on the broker (a rebuild hands them over) */
-  constructor(factory, device, published) {
+  constructor(factory: Factory, device: Device, published?: Set<string>) {
     this.f = factory;
     this.sim = factory.sim;
     this.deviceId = device.id;
     this.published = published || new Set();
-    this.sentQ = new Map(); this.sentV = new Map();   /* tag id → quality / value last published */
-    this.sessBase = null;                             /* the device path this session connected with */
     this.conn = new Conn(factory, {
       kind: 'UNS',
       clientId: () => factory.clientId('uns', this.deviceId),
@@ -42,33 +52,34 @@ export class UnsDevice {
     });
   }
 
-  device() { return this.f.device(this.deviceId); }
-  base() { const d = this.device(); return `${this.f.settings().unsPrefix || 'acme/detroit'}/${d?.options.unsPath || this.f.slug(this.deviceId)}`; }
-  env() { return this.device()?.options.envelope || this.f.settings().unsEnvelope || 'envelope'; }
-  start() { this.conn.open(); }
+  device(): Device | null { return this.f.device(this.deviceId); }
+  base(): string { const d = this.device(); return `${this.f.settings().unsPrefix || 'acme/detroit'}/${d?.options.unsPath || this.f.slug(this.deviceId)}`; }
+  env(): string { return this.device()?.options.envelope || this.f.settings().unsEnvelope || 'envelope'; }
+  start(): void { this.conn.open(); }
 
-  async _onConnect(c) {
+  async _onConnect(c: Conn): Promise<void> {
     await c.subscribe([this.base() + '/+/cmd', this.base() + '/+/+/cmd', this.base() + '/+/+/+/cmd'], 1);
     if (await c.publish(this.base() + '/_status', this.status('online'), { qos: 1, retain: true })) { this.published.add(this.base() + '/_status'); }
     this.sentQ.clear(); this.sentV.clear();
     await this.publishAll(true);
   }
 
-  ts(ms) { return this.f.settings().unsTimestamp === 'iso' ? new Date(ms).toISOString() : ms; }
+  ts(ms: number): number | string { return this.f.settings().unsTimestamp === 'iso' ? new Date(ms).toISOString() : ms; }
   /* _status is JSON like every other UNS message, so a consumer that parses every payload as JSON (the Fuuz MQTT
      driver's json format) doesn't fail on the retained "online" it receives on subscribe */
-  status(s) { return JSON.stringify({ value: s, timestamp: this.ts(Date.now()), quality: 'GOOD' }); }
+  status(s: string): string { return JSON.stringify({ value: s, timestamp: this.ts(Date.now()), quality: 'GOOD' }); }
 
-  payloadFor(tag, v, env) {
+  payloadFor(tag: DeviceTag, v: TagValue, env: string): string {
     const value = jsonValue(tag, v.value);
     switch (env) {
       case 'bare': return typeof value === 'string' ? value : JSON.stringify(value);
       case 'umh': return JSON.stringify({ timestamp_ms: v.ts, value });
       default: {
-        const o = { value, timestamp: this.ts(v.ts), quality: Q[v.quality] || 'GOOD', ...(tag.unit ? { unit: tag.unit } : {}) };
+        const o: Record<string, unknown> = { value, timestamp: this.ts(v.ts), quality: Q[v.quality as string] || 'GOOD', ...(tag.unit ? { unit: tag.unit } : {}) };
         if (this.f.settings().unsMeta) {
           o.dataType = tag.arrayLength ? `${tag.dataType}[${tag.arrayLength}]` : tag.dataType;
-          if (tag.range && (tag.range.min !== undefined || tag.range.max !== undefined)) { o.range = { ...(tag.range.min !== undefined ? { min: +tag.range.min } : {}), ...(tag.range.max !== undefined ? { max: +tag.range.max } : {}) }; }
+          const r = tag.range;
+          if (r && (r.min !== undefined || r.max !== undefined)) { o.range = { ...(r.min !== undefined ? { min: +r.min } : {}), ...(r.max !== undefined ? { max: +r.max } : {}) }; }
         }
         return JSON.stringify(o);
       }
@@ -76,7 +87,7 @@ export class UnsDevice {
   }
 
   /* the retained topics this device uses now */
-  expected() {
+  expected(): Set<string> {
     const d = this.device();
     const base = this.base();
     const out = new Set([base + '/_status']);
@@ -86,7 +97,7 @@ export class UnsDevice {
   }
 
   /* report by exception: changed value (beyond the metric's deadband) or changed quality */
-  _report(d, t, v, changed) {
+  _report(d: Device, t: DeviceTag, v: TagValue, changed: Set<string>): boolean {
     if ((this.sentQ.get(t.id) ?? 'good') !== (v.quality || 'good')) { return true; }
     if (!changed.has(t.id)) { return false; }
     const db = this.f.deadband(d.id, t.address.metric);
@@ -95,7 +106,7 @@ export class UnsDevice {
     return true;
   }
 
-  async publishAll(all = false) {
+  async publishAll(all = false): Promise<void> {
     const d = this.device();
     if (!d || !this.conn.connected) { return; }
     const l = this.sim.link();
@@ -104,8 +115,8 @@ export class UnsDevice {
     const changed = !all && this.f.settings().publishMode === 'changed' ? this.f.changedSince(d.id, 'uns') : null;
     let n = 0;
     if (env === 'object') {
-      const obj = { timestamp: this.ts(Date.now()) };
-      for (const t of d.tags) { const v = this.sim.get(t.id); obj[t.address.metric] = jsonValue(t, v.value); }
+      const obj: Record<string, unknown> = { timestamp: this.ts(Date.now()) };
+      for (const t of d.tags) { const v = this.sim.get(t.id)!; obj[t.address.metric] = jsonValue(t, v.value); }
       n += await this._pub(this.base(), JSON.stringify(obj)) ? 1 : 0;
     } else {
       for (const t of d.tags) {
@@ -121,7 +132,7 @@ export class UnsDevice {
   }
 
   /* tombstone every retained topic this device published that it no longer uses */
-  async prune() {
+  async prune(): Promise<void> {
     if (!this.conn.connected) { return; }
     const keep = this.expected();
     const stale = [...this.published].filter(t => !keep.has(t));
@@ -130,16 +141,16 @@ export class UnsDevice {
   }
 
   /* the device is going away (removed, path or style changed): clear all its retained topics, _status included */
-  async retire() {
+  async retire(): Promise<void> {
     if (!this.conn.connected) { return; }
     const all = [...this.published];
     for (const t of all) { if (await this.tombstone(t)) { this.published.delete(t); } }
     if (all.length && this.sim.log.on) { this.conn.log('out', `UNS ${this.deviceId}: cleared ${all.length} retained topics (device removed or moved)`); }
   }
 
-  tombstone(topic) { return this.conn.publish(topic, '', { qos: 1, retain: true }); }
+  tombstone(topic: string): Promise<boolean> { return this.conn.publish(topic, '', { qos: 1, retain: true }); }
 
-  async _pub(topic, text) {
+  async _pub(topic: string, text: string): Promise<boolean> {
     const l = this.sim.link();
     const body = l.error ? text.slice(0, Math.max(1, text.length >> 1)) : text;   /* protocolError: invalid JSON */
     if (l.error) { this.conn.handle?.error('malformed JSON on ' + topic); }
@@ -148,7 +159,7 @@ export class UnsDevice {
     return ok;
   }
 
-  _onMessage(topic, payload, packet) {
+  _onMessage(topic: string, payload: Buffer, packet?: IPublishPacket): void {
     const d = this.device();
     if (!d || !topic.endsWith('/cmd')) { return; }
     const metric = topic.slice(this.base().length + 1, -4);
@@ -158,22 +169,20 @@ export class UnsDevice {
     const text = payload.toString('utf8');
     this.conn.log('in', `UNS write ${metric} = ${text.slice(0, 80)}`);
     if (!tag) { this.conn.log('error', `UNS write: unknown metric ${metric}`); return; }
-    let v;
-    try { v = JSON.parse(text); } catch { v = text; }
-    if (v && typeof v === 'object' && !Array.isArray(v) && 'value' in v) { v = v.value; }
+    const v = unsCommandValue(text);   /* JSON, { "value": … } unwrapped, or the text */
     try {
       this.sim.write(tag.id, v, 'client');
-      const nv = this.sim.get(tag.id);
+      const nv = this.sim.get(tag.id)!;
       this._pub(`${this.base()}/${metric}`, this.payloadFor(tag, nv, this.env())).then(ok => { if (ok) { this.sentQ.set(tag.id, nv.quality || 'good'); this.sentV.set(tag.id, nv.value); } });
-    } catch (e) { this.conn.log('error', `UNS write ${metric} refused: ${e.message}`); }
+    } catch (e) { this.conn.log('error', `UNS write ${metric} refused: ${(e as Error).message}`); }
   }
 
   /* Retained flood / clear (scenario controls). */
-  async flood(n) { for (let i = 0; i < n; i++) { await this.conn.publish(`${this.base()}/_flood/${i}`, JSON.stringify({ value: i, timestamp: Date.now() }), { retain: true }); } }
-  async clearFlood(n) { for (let i = 0; i < n; i++) { await this.conn.publish(`${this.base()}/_flood/${i}`, '', { retain: true }); } }
+  async flood(n: number): Promise<void> { for (let i = 0; i < n; i++) { await this.conn.publish(`${this.base()}/_flood/${i}`, JSON.stringify({ value: i, timestamp: Date.now() }), { retain: true }); } }
+  async clearFlood(n: number): Promise<void> { for (let i = 0; i < n; i++) { await this.conn.publish(`${this.base()}/_flood/${i}`, '', { retain: true }); } }
 
   /* retired: the topics were cleared, so do not leave an offline _status behind either */
-  async stop({ retired = false } = {}) {
+  async stop({ retired = false }: { retired?: boolean } = {}): Promise<void> {
     const base = this.sessBase || this.base();
     await this.conn.end(retired ? null : async c => { await c.publish(base + '/_status', this.status('offline'), { qos: 1, retain: true }); });
   }
