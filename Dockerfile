@@ -29,4 +29,4 @@ VOLUME /data
 # 8080 = config UI + control API. The factory is an MQTT client: it listens on no protocol port.
 EXPOSE 8080
 HEALTHCHECK --interval=15s --timeout=3s --start-period=10s CMD wget -qO- http://127.0.0.1:8080/api/health >/dev/null || exit 1
-CMD ["node", "src/main.mjs"]
+CMD ["node", "src/main.ts"]

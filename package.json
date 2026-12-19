@@ -4,22 +4,26 @@
   "private": true,
   "type": "module",
   "description": "MQTT factory simulator: 10 devices publishing Sparkplug B 3.0, UNS JSON and VDA 5050 to a Mosquitto broker, with the shared config UI.",
-  "main": "src/main.mjs",
+  "main": "src/main.ts",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   },
   "scripts": {
-    "start": "node src/main.mjs",
-    "test": "node --test --test-reporter=spec \"test/*.test.mjs\"",
+    "start": "node src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "npm run typecheck && node --test --test-reporter=spec \"test/*.test.mjs\"",
     "make-preset": "node tools/make-preset.mjs"
   },
   "dependencies": {
     "@fuuz-sims/sdk": "https://github.com/Fuuz-Deployment/factory-sim-sdk/releases/download/v1.1.1/fuuz-sims-sdk-1.1.1.tgz",
+    "effect": "4.2.1",
     "mqtt": "5.16.1",
     "protobufjs": "8.8.1"
   },
   "devDependencies": {
-    "aedes": "1.2.0"
+    "@types/node": "22.20.8",
+    "aedes": "1.2.0",
+    "typescript": "7.1.2"
   },
   "repository": {
     "type": "git",

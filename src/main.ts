@@ -7,9 +7,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { startSim } from '@fuuz-sims/sdk';
-import { startServer, validateAddress, validateSettings, CONTROLS, ENVELOPES } from './server/index.mjs';
+import type { Sim, SimContext, StartSimOptions } from '@fuuz-sims/sdk';
+import { startServer, validateAddress, validateSettings, CONTROLS, ENVELOPES } from './server/index.ts';
+import type { Factory, Settings } from './server/index.ts';
 
-const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+const pkg: { version: string } = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const BROKER = process.env.BROKER_URL || 'mqtt://localhost:1883';
 
 export const meta = {
@@ -45,8 +47,8 @@ export const meta = {
     { key: 'qualityProperty', label: 'Sparkplug Quality property', type: 'select', options: [{ value: 'changes', label: 'When not good, and once on the return to good' }, { value: 'always', label: 'On every metric' }] },
     { key: 'unsMeta', label: 'UNS envelope: add dataType and range', type: 'bool' }
   ],
-  endpoints: sim => {
-    const s = sim.cfg.settings || {};
+  endpoints: (sim: Sim) => {
+    const s = (sim.cfg.settings || {}) as Partial<Settings>;
     const url = s.brokerUrl || BROKER;
     const group = String(s.groupId || sim.cfg.device.name).replace(/[^A-Za-z0-9_-]+/g, '-');
     return [
@@ -56,11 +58,14 @@ export const meta = {
       { label: 'VDA 5050', url: `${s.vdaInterface || 'uagv'}/${s.vdaMajor || 'v2'}/#` }
     ];
   },
-  postingTopic: sim => (sim.cfg.settings || {}).unsPrefix || 'acme/detroit',
+  postingTopic: (sim: Sim) => ((sim.cfg.settings || {}) as Partial<Settings>).unsPrefix || 'acme/detroit',
   notes: 'A publisher, not a server: point a Sparkplug host or MQTT client at the broker above. Per-device options (styles, edge node, UNS path, envelope, template, dataset, VDA serial) are in the settings JSON under "devices".'
 };
 
-export async function main(overrides = {}) {
+export type MainOverrides = Partial<StartSimOptions> & { brokerUrl?: string };
+export type MainContext = SimContext & { server: Factory };
+
+export async function main(overrides: MainOverrides = {}): Promise<MainContext> {
   const ctx = await startSim({
     app: { id: 'mqtt-factory', title: 'MQTT factory simulator', protocol: 'MQTT', version: pkg.version },
     appDir: new URL('..', import.meta.url),
@@ -80,6 +85,6 @@ export async function main(overrides = {}) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().then(ctx => {
-    for (const s of ['SIGINT', 'SIGTERM']) { process.prependListener(s, () => { ctx.server.stop().catch(() => {}); }); }
+    for (const s of ['SIGINT', 'SIGTERM'] as const) { process.prependListener(s, () => { ctx.server.stop().catch(() => {}); }); }
   }).catch(e => { console.error(e); process.exit(1); });
 }

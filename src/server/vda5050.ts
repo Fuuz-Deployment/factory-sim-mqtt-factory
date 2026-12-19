@@ -1,5 +1,5 @@
 /*
- * vda5050.mjs — an AGV speaking VDA 5050 2.1 (the MQTT interface fleet managers use).
+ * vda5050.ts — an AGV speaking VDA 5050 2.1 (the MQTT interface fleet managers use).
  *
  *   <iface>/<major>/<manufacturer>/<serial>/connection   retained, QoS 1: ONLINE on connect, OFFLINE
  *                                                         before a clean disconnect, CONNECTIONBROKEN as the Will
@@ -9,22 +9,32 @@
  * Every message carries the header: headerId (per topic, +1), timestamp (ISO 8601 UTC), version,
  * manufacturer, serialNumber. State fields come from the AGV's tags by metric name (see METRICS).
  */
-import { Conn, sleep } from './conn.mjs';
+import type { Sim, Tag } from '@fuuz-sims/sdk';
+import { Conn, sleep } from './conn.ts';
+import type { Device, Factory } from './index.ts';
 
 const VERSION = '2.1.0';
 /* metric name → state field (the AGV preset uses these names) */
 const METRICS = {
   charge: 'Battery/Charge', charging: 'Battery/Charging', x: 'Position/X', y: 'Position/Y', theta: 'Position/Theta',
   driving: 'Driving', paused: 'Paused', mode: 'OperatingMode', vx: 'Velocity', orderId: 'OrderId', lastNodeId: 'LastNodeId', errorCode: 'Error/Code'
-};
+} as const;
+type Field = keyof typeof METRICS;
+type HeaderTopic = 'connection' | 'state';
+interface VdaMessage { orderId?: string; actions?: Array<{ actionType?: string }>; instantActions?: Array<{ actionType?: string }>; nodes?: Array<{ nodeId?: string }> }
 
 export class VdaAgv {
-  constructor(factory, device) {
+  readonly f: Factory;
+  readonly sim: Sim;
+  readonly deviceId: string;
+  readonly headers: Record<HeaderTopic, number> = { connection: 0, state: 0 };
+  lastState = 0;
+  readonly conn: Conn;
+
+  constructor(factory: Factory, device: Device) {
     this.f = factory;
     this.sim = factory.sim;
     this.deviceId = device.id;
-    this.headers = { connection: 0, state: 0 };
-    this.lastState = 0;
     this.conn = new Conn(factory, {
       kind: 'VDA 5050',
       clientId: () => factory.clientId('vda', this.deviceId),
@@ -35,34 +45,34 @@ export class VdaAgv {
     });
   }
 
-  device() { return this.f.device(this.deviceId); }
-  serial() { return this.device()?.options.vda?.serialNumber || this.deviceId; }
-  manufacturer() { return this.device()?.options.vda?.manufacturer || this.f.settings().vdaManufacturer || 'ACME-AGV'; }
-  base() { const s = this.f.settings(); return `${s.vdaInterface || 'uagv'}/${s.vdaMajor || 'v2'}/${this.manufacturer()}/${this.serial()}`; }
-  start() { this.conn.open(); }
+  device(): Device | null { return this.f.device(this.deviceId); }
+  serial(): string { return this.device()?.options.vda?.serialNumber || this.deviceId; }
+  manufacturer(): string { return this.device()?.options.vda?.manufacturer || this.f.settings().vdaManufacturer || 'ACME-AGV'; }
+  base(): string { const s = this.f.settings(); return `${s.vdaInterface || 'uagv'}/${s.vdaMajor || 'v2'}/${this.manufacturer()}/${this.serial()}`; }
+  start(): void { this.conn.open(); }
 
-  header(topic, bump = true, body = {}) {
+  header(topic: HeaderTopic, bump = true, body: Record<string, unknown> = {}): Record<string, unknown> {
     const id = bump ? this.headers[topic]++ : this.headers[topic];
     return { headerId: id, timestamp: new Date().toISOString(), version: VERSION, manufacturer: this.manufacturer(), serialNumber: this.serial(), ...body };
   }
 
-  val(name, d) {
+  val(name: Field, d: unknown): unknown {
     const dev = this.device();
     const t = dev?.tags.find(x => x.address.metric === METRICS[name]);
     if (!t) { return d; }
     return this.sim.get(t.id)?.value ?? d;
   }
 
-  tagFor(name) { return this.device()?.tags.find(x => x.address.metric === METRICS[name]) || null; }
+  tagFor(name: Field): Tag | null { return this.device()?.tags.find(x => x.address.metric === METRICS[name]) || null; }
 
-  async _onConnect(c) {
+  async _onConnect(c: Conn): Promise<void> {
     await c.subscribe([this.base() + '/order', this.base() + '/instantActions'], 0);
     await c.publish(this.base() + '/connection', JSON.stringify(this.header('connection', true, { connectionState: 'ONLINE' })), { qos: 1, retain: true });
     await this.publishState();
   }
 
-  state() {
-    const err = +this.val('errorCode', 0) || 0;
+  state(): Record<string, unknown> {
+    const err = Number(this.val('errorCode', 0)) || 0;
     const mapId = this.device()?.options.vda?.mapId || 'hall-1';
     return this.header('state', true, {
       orderId: String(this.val('orderId', '')), orderUpdateId: 0,
@@ -71,16 +81,16 @@ export class VdaAgv {
       driving: !!this.val('driving', false), paused: !!this.val('paused', false),
       operatingMode: String(this.val('mode', 'AUTOMATIC')),
       actionStates: [],
-      batteryState: { batteryCharge: +this.val('charge', 100), charging: !!this.val('charging', false) },
+      batteryState: { batteryCharge: Number(this.val('charge', 100)), charging: !!this.val('charging', false) },
       errors: err ? [{ errorType: 'E' + err, errorLevel: err >= 500 ? 'FATAL' : 'WARNING', errorDescription: 'AGV error ' + err }] : [],
       safetyState: { eStop: 'NONE', fieldViolation: false },
-      agvPosition: { x: +this.val('x', 0), y: +this.val('y', 0), theta: +this.val('theta', 0), mapId, positionInitialized: true },
-      velocity: { vx: +this.val('vx', 0), vy: 0, omega: 0 },
+      agvPosition: { x: Number(this.val('x', 0)), y: Number(this.val('y', 0)), theta: Number(this.val('theta', 0)), mapId, positionInitialized: true },
+      velocity: { vx: Number(this.val('vx', 0)), vy: 0, omega: 0 },
       loads: [], information: []
     });
   }
 
-  async publishState() {
+  async publishState(): Promise<void> {
     if (!this.conn.connected) { return; }
     const l = this.sim.link();
     if (l.latencyMs) { await sleep(l.latencyMs); }
@@ -92,10 +102,10 @@ export class VdaAgv {
     }
   }
 
-  write(name, v) { const t = this.tagFor(name); if (t) { this.sim.write(t.id, v, 'client'); } }
+  write(name: Field, v: unknown): void { const t = this.tagFor(name); if (t) { this.sim.write(t.id, v, 'client'); } }
 
-  _onMessage(topic, payload) {
-    let msg;
+  _onMessage(topic: string, payload: Buffer): void {
+    let msg: VdaMessage;
     try { msg = JSON.parse(payload.toString('utf8')); } catch { this.conn.log('error', 'VDA 5050: invalid JSON on ' + topic); return; }
     const kind = topic.split('/').pop();
     this.conn.log('in', `VDA 5050 ${kind} ${this.serial()}${msg.orderId ? ' ' + msg.orderId : ''}`);
@@ -111,14 +121,14 @@ export class VdaAgv {
         const first = (msg.nodes || [])[0];
         if (first?.nodeId) { this.write('lastNodeId', first.nodeId); }
       }
-    } catch (e) { this.conn.log('error', 'VDA 5050 ' + kind + ' refused: ' + e.message); }
+    } catch (e) { this.conn.log('error', 'VDA 5050 ' + kind + ' refused: ' + (e as Error).message); }
     this.publishState();
   }
 
   /* due when the publish interval (max 30 s) has passed */
-  due(intervalMs) { return Date.now() - this.lastState >= Math.min(intervalMs, 30000) - 5; }
+  due(intervalMs: number): boolean { return Date.now() - this.lastState >= Math.min(intervalMs, 30000) - 5; }
 
-  async stop() {
+  async stop(): Promise<void> {
     await this.conn.end(async c => { await c.publish(this.base() + '/connection', JSON.stringify(this.header('connection', true, { connectionState: 'OFFLINE' })), { qos: 1, retain: true }); });
   }
 }

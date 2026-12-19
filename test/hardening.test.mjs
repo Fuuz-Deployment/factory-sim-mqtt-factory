@@ -12,10 +12,10 @@ import path from 'node:path';
 import net from 'node:net';
 import mqtt from 'mqtt';
 import { Aedes } from 'aedes';
-import { decode, encode, DT } from '../src/sparkplug.mjs';
-import { BdSeqStore } from '../src/server/bdseq.mjs';
-import { Conn } from '../src/server/conn.mjs';
-import { main } from '../src/main.mjs';
+import { decode, encode, DT } from '../src/sparkplug.ts';
+import { BdSeqStore } from '../src/server/bdseq.ts';
+import { Conn } from '../src/server/conn.ts';
+import { main } from '../src/main.ts';
 
 const INTERVAL = 300;
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mqttf3-'));
