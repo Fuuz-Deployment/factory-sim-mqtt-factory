@@ -369,11 +369,14 @@ test('UNS tombstones: a removed metric, a removed device and a moved device path
   /* a late subscriber sees nothing retained under the old path */
   const late = mqtt.connect(url, { clientId: 'late-3', reconnectPeriod: 0 });
   await new Promise(r => late.on('connect', r));
-  const got = [];
-  late.on('message', t => got.push(t));
+  /* the _status tombstone goes out first, so the rest may still be on their way: judge each topic by the last
+     message it gets (a retained value followed by its tombstone is cleared) */
+  const last = new Map();
+  late.on('message', (t, p) => last.set(t, p.length));
   await late.subscribeAsync(old + '/#');
-  await sleep(300);
+  await sleep(1000);
   await late.endAsync();
+  const got = [...last].filter(([, n]) => n > 0).map(([t]) => t);
   assert.deepEqual(got, [], 'no stale retained topics: ' + got.join(', '));
 });
 
