@@ -27,7 +27,9 @@
  */
 import mqtt from 'mqtt';
 import type { IClientOptions, IDisconnectPacket, IPublishPacket, ISubscriptionGrant, MqttClient } from 'mqtt';
-import { Effect, Exit, Scope } from 'effect';
+import * as Effect from 'effect/Effect';
+import * as Exit from 'effect/Exit';
+import * as Scope from 'effect/Scope';
 import type { ClientHandle, Sim } from '@fuuz-sims/sdk';
 import { AckTimeout, PublishFailed, SocketClosed, SubackDowngraded, SubackRefused } from './errors.ts';
 import type { PublishError, SubscribeError } from './errors.ts';

@@ -8,7 +8,10 @@
  * tasks still waiting for it are dropped, so work queued for a session never runs in the next one.
  * run() resolves when its task has finished, failed, been interrupted or been dropped.
  */
-import { Cause, Effect, Fiber, Queue } from 'effect';
+import * as Cause from 'effect/Cause';
+import * as Effect from 'effect/Effect';
+import * as Fiber from 'effect/Fiber';
+import * as Queue from 'effect/Queue';
 import type { Runner } from './runtime.ts';
 
 interface Job { readonly task: Effect.Effect<void, unknown, never>; readonly done: () => void }

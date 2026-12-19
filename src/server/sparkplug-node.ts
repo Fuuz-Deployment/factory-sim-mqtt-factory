@@ -28,7 +28,8 @@
  */
 import type { IPublishPacket } from 'mqtt';
 import type { Sim } from '@fuuz-sims/sdk';
-import { Effect, Result } from 'effect';
+import * as Effect from 'effect/Effect';
+import * as Result from 'effect/Result';
 import { Conn } from './conn.ts';
 import type { Will } from './conn.ts';
 import { NotPublished } from './errors.ts';

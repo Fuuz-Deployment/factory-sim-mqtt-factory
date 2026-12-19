@@ -10,7 +10,7 @@
  * manufacturer, serialNumber. State fields come from the AGV's tags by metric name (see METRICS).
  */
 import type { Sim, Tag } from '@fuuz-sims/sdk';
-import { Effect } from 'effect';
+import * as Effect from 'effect/Effect';
 import { Conn, sleep } from './conn.ts';
 import type { SubscribeError } from './errors.ts';
 import type { Device, Factory } from './index.ts';

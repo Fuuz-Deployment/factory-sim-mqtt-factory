@@ -20,7 +20,7 @@
 import type { IPublishPacket } from 'mqtt';
 import { jsonValue } from '@fuuz-sims/sdk';
 import type { Sim, TagValue } from '@fuuz-sims/sdk';
-import { Effect } from 'effect';
+import * as Effect from 'effect/Effect';
 import { Conn, sleep } from './conn.ts';
 import type { SubscribeError } from './errors.ts';
 import { unsCommandValue } from './schemas.ts';

@@ -14,7 +14,9 @@
  * annotations, or the string a filter returns), so the API and log text are unchanged. Decoding uses
  * errors: 'all' where every problem is listed (settings, addresses) and the first issue elsewhere.
  */
-import { Result, Schema, SchemaIssue } from 'effect';
+import * as Result from 'effect/Result';
+import * as Schema from 'effect/Schema';
+import * as SchemaIssue from 'effect/SchemaIssue';
 import type { Metric, SpbPayload } from '../sparkplug.ts';
 
 export const STYLES = ['sparkplug', 'uns', 'vda5050'] as const;

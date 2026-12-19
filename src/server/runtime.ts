@@ -7,8 +7,17 @@
  *   backoff   the reconnect policy as a Schedule: exponential from reconnectDelayMs, capped at
  *             reconnectMaxDelayMs, each delay jittered to 50..100 % (the same numbers as before Effect)
  */
-import { Context, Duration, Effect, Layer, Logger, ManagedRuntime, Random, References, Schedule } from 'effect';
-import type { Exit, Fiber } from 'effect';
+import * as Context from 'effect/Context';
+import * as Duration from 'effect/Duration';
+import * as Effect from 'effect/Effect';
+import * as Layer from 'effect/Layer';
+import * as Logger from 'effect/Logger';
+import * as ManagedRuntime from 'effect/ManagedRuntime';
+import * as Random from 'effect/Random';
+import * as References from 'effect/References';
+import * as Schedule from 'effect/Schedule';
+import type * as Exit from 'effect/Exit';
+import type * as Fiber from 'effect/Fiber';
 import type { Sim } from '@fuuz-sims/sdk';
 import { BdSeqStore } from './bdseq.ts';
 import { BdSeqUnavailable } from './errors.ts';

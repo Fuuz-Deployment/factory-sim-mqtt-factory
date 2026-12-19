@@ -4,7 +4,7 @@
  * Each one is an Error whose message is the log line the simulator has always written for it, so the
  * UI log (and the tests that read it) see the same text; code can match on `_tag` instead of on text.
  */
-import { Data } from 'effect';
+import * as Data from 'effect/Data';
 
 /* publish / subscribe: no PUBACK / SUBACK within opTimeoutMs */
 export class AckTimeout extends Data.TaggedError('AckTimeout')<{ readonly op: string; readonly ms: number }> {
