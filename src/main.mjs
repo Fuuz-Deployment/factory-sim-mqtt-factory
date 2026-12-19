@@ -4,6 +4,7 @@
  * See ../README.md and PROTOCOL.md.
  */
 import fs from 'node:fs';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { startSim } from '@fuuz-sims/sdk';
 import { startServer, validateAddress, validateSettings, CONTROLS, ENVELOPES } from './server/index.mjs';
@@ -38,7 +39,11 @@ export const meta = {
     { key: 'unsEnvelope', label: 'UNS payload', type: 'select', options: ENVELOPES },
     { key: 'unsTimestamp', label: 'UNS timestamp', type: 'select', options: [{ value: 'ms', label: 'epoch ms' }, { value: 'iso', label: 'ISO 8601' }] },
     { key: 'vdaManufacturer', label: 'VDA 5050 manufacturer', type: 'text', mono: true },
-    { key: 'reconnectDelayMs', label: 'Reconnect delay (ms)', type: 'number' }
+    { key: 'reconnectDelayMs', label: 'Reconnect delay (ms)', type: 'number', hint: 'First retry; doubles per failed attempt (with jitter) up to the max' },
+    { key: 'reconnectMaxDelayMs', label: 'Max reconnect delay (ms)', type: 'number' },
+    { key: 'opTimeoutMs', label: 'Publish / subscribe ack timeout (ms)', type: 'number', hint: 'No ack in time = the session is dropped and re-established' },
+    { key: 'qualityProperty', label: 'Sparkplug Quality property', type: 'select', options: [{ value: 'changes', label: 'When not good, and once on the return to good' }, { value: 'always', label: 'On every metric' }] },
+    { key: 'unsMeta', label: 'UNS envelope: add dataType and range', type: 'bool' }
   ],
   endpoints: sim => {
     const s = sim.cfg.settings || {};
@@ -65,7 +70,10 @@ export async function main(overrides = {}) {
     meta,
     ...overrides
   });
-  const server = await startServer(ctx.sim, { brokerUrl: overrides.brokerUrl });
+  /* the Sparkplug bdSeq store sits next to the config file, outside the settings (BDSEQ_FILE overrides) */
+  const env = overrides.env || process.env;
+  const bdSeqFile = env.BDSEQ_FILE || path.join(path.dirname(ctx.store.file), 'bdseq.json');
+  const server = await startServer(ctx.sim, { brokerUrl: overrides.brokerUrl, bdSeqFile });
   const shutdown = ctx.shutdown;
   return { ...ctx, server, shutdown: async () => { await server.stop(); await shutdown(); } };
 }
