@@ -15,6 +15,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { isBdSeqFile } from './schemas.ts';
 
 interface Data { version: 1; seq: Record<string, number> }
 
@@ -34,13 +35,11 @@ export class BdSeqStore {
     if (this.data && !this.error) { return this.data; }
     this.error = null;
     if (!this.file || !fs.existsSync(this.file)) { this.data ||= { version: 1, seq: {} }; return this.data; }
-    let j: { seq?: unknown } | null;
+    let j: unknown;
     try { j = JSON.parse(fs.readFileSync(this.file, 'utf8')); }
     catch (e) { this.error = `bdSeq store ${this.file} is unreadable (${(e as Error).message}): refusing to connect so no bdSeq is reused; fix or delete the file`; throw new Error(this.error); }
-    const ok = j && typeof j === 'object' && j.seq && typeof j.seq === 'object' && !Array.isArray(j.seq)
-      && Object.values(j.seq).every(v => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 255);
-    if (!ok) { this.error = `bdSeq store ${this.file} is corrupt (expected { "seq": { "<group>/<edge>": 0-255 } }): refusing to connect so no bdSeq is reused; fix or delete the file`; throw new Error(this.error); }
-    this.data = { version: 1, seq: { ...(j!.seq as Record<string, number>) } };
+    if (!isBdSeqFile(j)) { this.error = `bdSeq store ${this.file} is corrupt (expected { "seq": { "<group>/<edge>": 0-255 } }): refusing to connect so no bdSeq is reused; fix or delete the file`; throw new Error(this.error); }
+    this.data = { version: 1, seq: { ...j.seq } };
     return this.data;
   }
 

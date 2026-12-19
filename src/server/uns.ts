@@ -23,6 +23,7 @@ import type { Sim, TagValue } from '@fuuz-sims/sdk';
 import { Effect } from 'effect';
 import { Conn, sleep } from './conn.ts';
 import type { SubscribeError } from './errors.ts';
+import { unsCommandValue } from './schemas.ts';
 import type { Device, DeviceTag, Factory } from './index.ts';
 
 const Q: Record<string, string> = { good: 'GOOD', bad: 'BAD', uncertain: 'UNCERTAIN' };
@@ -173,9 +174,7 @@ export class UnsDevice {
     const text = payload.toString('utf8');
     this.conn.log('in', `UNS write ${metric} = ${text.slice(0, 80)}`);
     if (!tag) { this.conn.log('error', `UNS write: unknown metric ${metric}`); return; }
-    let v: unknown;
-    try { v = JSON.parse(text); } catch { v = text; }
-    if (v && typeof v === 'object' && !Array.isArray(v) && 'value' in v) { v = v.value; }
+    const v = unsCommandValue(text);   /* JSON, { "value": … } unwrapped, or the text */
     try {
       this.sim.write(tag.id, v, 'client');
       const nv = this.sim.get(tag.id)!;

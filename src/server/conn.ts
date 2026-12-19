@@ -62,11 +62,24 @@ export interface PublishOptions { qos?: 0 | 1 | 2; retain?: boolean }
 const dropped = new WeakSet<MqttClient>();
 
 /* fails with SocketClosed when client c closes before the effect it races */
-const closed = (c: MqttClient, op: string): Effect.Effect<never, SocketClosed> => Effect.callback<never, SocketClosed>(resume => {
-  const onClose = (): void => resume(Effect.fail(new SocketClosed({ op })));
-  c.once('close', onClose);
-  return Effect.sync(() => { c.removeListener('close', onClose); });
-});
+/* run op's promise and wait for its ack: at most ms, and only while client c's socket is open.
+   One callback with its own timer and 'close' listener (no race / timeout fibers: those cost a fork per publish). */
+function bounded<A, E>(c: MqttClient, op: string, ms: number, run: () => Promise<A>, onError: (e: unknown) => E): Effect.Effect<A, E | AckTimeout | SocketClosed> {
+  return Effect.callback<A, E | AckTimeout | SocketClosed>(resume => {
+    let done = false;
+    const finish = (eff: Effect.Effect<A, E | AckTimeout | SocketClosed>): void => {
+      if (done) { return; }
+      done = true; clearTimeout(timer); c.removeListener('close', onClose);
+      resume(eff);
+    };
+    const onClose = (): void => finish(Effect.fail(new SocketClosed({ op })));
+    const timer = setTimeout(() => finish(Effect.fail(new AckTimeout({ op, ms }))), ms);
+    c.once('close', onClose);
+    run().then(a => finish(Effect.succeed(a)), (e: unknown) => finish(Effect.fail(onError(e))));
+    /* interrupted (the session scope closed): stop listening; the ack, if it comes, is ignored */
+    return Effect.sync(() => { done = true; clearTimeout(timer); c.removeListener('close', onClose); });
+  });
+}
 
 export class Conn {
   readonly f: ConnHost;
@@ -137,7 +150,7 @@ export class Conn {
       this.endSession();
       const scope = this.rt.runSync(Scope.make());
       this.session = scope;
-      this.rt.runSync(Effect.forkIn(this.setup(client, clientId), scope));
+      this.rt.runSync(Effect.forkIn(this.setup(client, clientId), scope, { startImmediately: true }));   /* runs now, in the connect event, as before */
     });
     client.on('message', (topic, payload, packet) => {
       this.handle?.request();
@@ -193,22 +206,10 @@ export class Conn {
     this.timer = setTimeout(() => this.open(), delay);
   }
 
-  /* wait for op's ack: at most opTimeout ms, and only while client c's socket is open */
-  private acked<A, E>(c: MqttClient, op: string, effect: Effect.Effect<A, E>): Effect.Effect<A, E | AckTimeout | SocketClosed> {
-    const ms = this.opTimeout();
-    return effect.pipe(
-      Effect.raceFirst(closed(c, op)),
-      Effect.timeoutOrElse({ duration: ms, orElse: () => Effect.fail(new AckTimeout({ op, ms })) })
-    );
-  }
-
   /* publish on client c with a bounded wait for the ack (typed errors; the session is not touched) */
   send(c: MqttClient, topic: string, payload: string | Buffer, { qos = 0, retain = false }: PublishOptions = {}): Effect.Effect<void, PublishError> {
     const op = 'publish ' + topic;
-    return this.acked(c, op, Effect.tryPromise({
-      try: () => c.publishAsync(topic, payload, { qos, retain }),
-      catch: e => new PublishFailed({ op, reason: (e as Error).message })
-    })).pipe(Effect.asVoid);
+    return bounded(c, op, this.opTimeout(), () => c.publishAsync(topic, payload, { qos, retain }), e => new PublishFailed({ op, reason: (e as Error).message })).pipe(Effect.asVoid);
   }
 
   /* A publish that fails (error, timeout, socket closed) fails the session and gives false. */
@@ -235,8 +236,7 @@ export class Conn {
       const s = this.f.settings();
       const acl = `check the broker ACL lets client ${this.opts.clientId()}${s.username ? ' (user ' + s.username + ')' : ''} subscribe to these topics at QoS ${qos}`;
       /* mqtt.js rejects the whole SUBSCRIBE when any topic gets 0x80 (refused) */
-      const sub = Effect.tryPromise({ try: () => c.subscribeAsync(list, { qos }), catch: e => new SubackRefused({ topics: list, reason: (e as Error).message, acl }) });
-      return this.acked(c, 'subscribe', sub).pipe(Effect.flatMap(granted => {
+      return bounded(c, 'subscribe', this.opTimeout(), () => c.subscribeAsync(list, { qos }), e => new SubackRefused({ topics: list, reason: (e as Error).message, acl })).pipe(Effect.flatMap(granted => {
         const bad = (granted || []).filter(g => !(g.qos >= qos && g.qos <= 2));
         if (!bad.length) { return Effect.succeed(granted); }
         const what = bad.map(g => `${g.topic} (${g.qos === 128 || g.qos > 2 ? 'refused' : 'QoS ' + g.qos})`).join(', ');

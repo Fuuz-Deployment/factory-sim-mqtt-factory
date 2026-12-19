@@ -24,9 +24,8 @@ import type { FactoryRuntime } from './runtime.ts';
 import { sleep } from './conn.ts';
 import type { Conn } from './conn.ts';
 
-export const STYLES = ['sparkplug', 'uns', 'vda5050'];
-export const ENVELOPES = ['envelope', 'bare', 'umh', 'object'];
-export const CONTROLS = ['Sim_SeqGap', 'Sim_IgnoreRebirth', 'Sim_HistoricalBurst', 'Sim_ReconnectStorm', 'Sim_RetainedFlood', 'Sim_RetainedClear', 'Sim_SessionTakeover', 'Sim_DeviceOffline'];
+import { addressErrors, settingsErrors } from './schemas.ts';
+export { STYLES, ENVELOPES, CONTROLS } from './schemas.ts';
 
 export interface TemplateOptions { name?: string; metric?: string; members?: string[] }
 export interface DatasetOptions { metric?: string; counter?: string; columns?: string[]; rows?: number }
@@ -70,50 +69,14 @@ interface PostingEvent { op: string; topic?: string; posting: string; message: {
 
 const SOFT_KEYS = new Set(['publishIntervalMs', 'publishMode', 'bdSeq', 'reconnectDelayMs', 'reconnectMaxDelayMs', 'opTimeoutMs', 'qualityProperty', 'unsMeta']);
 
-const isDeadband = (x: unknown): boolean => typeof x === 'number' && Number.isFinite(x) && x >= 0;
-
-const ID = /^[A-Za-z0-9_-]+$/;
 export const slug = (s: unknown): string => String(s).toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '');
 const sanitize = (s: unknown): string => String(s).replace(/[^A-Za-z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'factory';
 
-export function validateSettings(s: Record<string, unknown>): string[] {
-  const errs: string[] = [];
-  const v = { ...DEFAULT_SETTINGS, ...s } as Settings;
-  if (![4, 5].includes(+v.mqttVersion)) { errs.push('mqttVersion must be 4 (3.1.1) or 5'); }
-  if (!(+v.publishIntervalMs >= 100)) { errs.push('publishIntervalMs must be >= 100'); }
-  if (!['all', 'changed'].includes(v.publishMode)) { errs.push('publishMode must be all or changed'); }
-  if (!['changes', 'always'].includes(v.qualityProperty)) { errs.push('qualityProperty must be changes or always'); }
-  if (!(+v.reconnectMaxDelayMs >= 100)) { errs.push('reconnectMaxDelayMs must be >= 100'); }
-  if (!(+v.opTimeoutMs >= 100)) { errs.push('opTimeoutMs must be >= 100'); }
-  if (!ENVELOPES.includes(v.unsEnvelope)) { errs.push('unsEnvelope must be one of ' + ENVELOPES.join(', ')); }
-  if (!['ms', 'iso'].includes(v.unsTimestamp)) { errs.push('unsTimestamp must be ms or iso'); }
-  for (const k of ['groupId', 'defaultEdgeNode', 'primaryHostId'] as const) { if (v[k] && !ID.test(v[k])) { errs.push(`${k}: only letters, digits, _ and - (no + / # .)`); } }
-  if (v.brokerUrl && !/^(mqtts?|wss?|tcp):\/\//.test(v.brokerUrl)) { errs.push('brokerUrl must start with mqtt://, mqtts://, ws:// or wss://'); }
-  if (!Array.isArray(v.defaultStyles) || v.defaultStyles.some(x => !STYLES.includes(x))) { errs.push('defaultStyles must be a list of ' + STYLES.join(', ')); }
-  if (typeof v.devices !== 'object' || Array.isArray(v.devices)) { errs.push('devices must be an object { <device>: options }'); }
-  else {
-    for (const [d, o] of Object.entries(v.devices)) {
-      if (o.styles && (!Array.isArray(o.styles) || o.styles.some(x => !STYLES.includes(x)))) { errs.push(`devices.${d}.styles must be a list of ${STYLES.join(', ')}`); }
-      if (o.edgeNode && !ID.test(o.edgeNode)) { errs.push(`devices.${d}.edgeNode: only letters, digits, _ and -`); }
-      if (o.envelope && !ENVELOPES.includes(o.envelope)) { errs.push(`devices.${d}.envelope must be one of ${ENVELOPES.join(', ')}`); }
-      if (o.unsPath && /[+#]/.test(o.unsPath)) { errs.push(`devices.${d}.unsPath: no + or #`); }
-      if (o.deadband !== undefined && !isDeadband(o.deadband) && !(o.deadband && typeof o.deadband === 'object' && !Array.isArray(o.deadband) && Object.values(o.deadband).every(isDeadband))) {
-        errs.push(`devices.${d}.deadband must be a number >= 0 or { <metric>: number >= 0 }`);
-      }
-    }
-  }
-  return errs;
-}
+/* the SDK's settings check (every change, import and preset load): schemas.ts SettingsChecks */
+export function validateSettings(s: Record<string, unknown>): string[] { return settingsErrors({ ...DEFAULT_SETTINGS, ...s }); }
 
-export function validateAddress(tag: Tag): string[] {
-  const a = tag.address || {};
-  if (a.control !== undefined) { return CONTROLS.includes(a.control) ? [] : ['control must be one of ' + CONTROLS.join(', ')]; }
-  const errs: string[] = [];
-  if (!a.device || !ID.test(a.device)) { errs.push('device is required: letters, digits, _ and - only (it is a Sparkplug device_id and a topic segment)'); }
-  if (!a.metric || typeof a.metric !== 'string') { errs.push('metric is required (use / for folders, e.g. Cycle/CycleTime)'); }
-  else if (/[+#.,\\@$]|^\/|\/$|\/\//.test(a.metric)) { errs.push('metric: no + # . , \\ @ $, no leading, trailing or double /'); }
-  return errs;
-}
+/* the SDK's per-tag address check: schemas.ts ControlAddress / DeviceAddress */
+export function validateAddress(tag: Tag): string[] { return addressErrors(tag.address || {}); }
 
 /* opts: { brokerUrl, bdSeqFile } (bdSeqFile: where the bdSeq store lives; none = in memory only) */
 export async function startServer(sim: Sim, opts: FactoryOptions = {}): Promise<Factory> {
@@ -273,7 +236,8 @@ export class Factory {
     for (const [ev, fn] of this.handlers) { this.sim.off(ev, fn); }
     await this.busy;
     await this.stopAll();
-    await this.rt.dispose();
+    /* the runtime is not disposed: its layers hold no resources, and mqtt.js still emits close / error events
+       after end() returns. A disposed ManagedRuntime throws on runSync, so a late event would crash. */
   }
 
   /* ── reacting to the core ── */

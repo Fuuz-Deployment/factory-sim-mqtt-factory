@@ -28,12 +28,13 @@
  */
 import type { IPublishPacket } from 'mqtt';
 import type { Sim } from '@fuuz-sims/sdk';
-import { Effect } from 'effect';
+import { Effect, Result } from 'effect';
 import { Conn } from './conn.ts';
 import type { Will } from './conn.ts';
 import { NotPublished } from './errors.ts';
 import type { SubscribeError } from './errors.ts';
 import { SessionQueue } from './session-queue.ts';
+import { decodeCommand, decodeLegacyState, decodeState } from './schemas.ts';
 import { DT, encode, decode, metricFor, setValue, getValue, datatypeOf, valueFieldOf, valueFieldsOf } from '../sparkplug.ts';
 import type { Metric, SpbPayload } from '../sparkplug.ts';
 import type { Device, Factory } from './index.ts';
@@ -353,9 +354,9 @@ export class SparkplugNode {
     if (payload.length > MAX_CMD) { return this._reject(`${where}: ${payload.length} bytes, over the 1 MB limit`); }
     let msg: SpbPayload;
     try { msg = decode(payload); } catch (e) { return this._reject(`${where}: undecodable payload (${(e as Error).message})`); }
-    if (msg.seq !== undefined && msg.seq !== null) { return this._reject(`${where}: carries seq ${msg.seq} (commands have no seq)`); }
-    const metrics = msg.metrics || [];
-    if (!metrics.length) { return this._reject(`${where}: no metrics`); }
+    const cmd = decodeCommand(msg);   /* Schema: no seq, at least one metric */
+    if (Result.isFailure(cmd)) { return this._reject(`${where}: ${cmd.failure}`); }
+    const metrics = cmd.success;
     this.conn.log('in', `${where}: ${metrics.map(m => m.name ?? ('alias ' + m.alias)).join(', ')}`);
     if (type === 'NCMD') {
       let rebirth = false;
@@ -396,18 +397,15 @@ export class SparkplugNode {
     const text = payload.toString('utf8');
     if (!text.length) { return; }   /* retained STATE cleared */
     if (topic.startsWith(NS + '/')) {
-      /* Sparkplug 3.0: {"online": <boolean>, "timestamp": <ms>} */
-      let j: { online?: unknown; timestamp?: unknown } | null;
-      try { j = JSON.parse(text); } catch { return this._badState(topic, 'not JSON'); }
-      if (!j || typeof j !== 'object' || Array.isArray(j)) { return this._badState(topic, 'not a JSON object'); }
-      if (typeof j.online !== 'boolean') { return this._badState(topic, '"online" must be true or false'); }
-      if (!Number.isSafeInteger(j.timestamp) || (j.timestamp as number) < 0) { return this._badState(topic, '"timestamp" must be an integer of epoch ms'); }
-      online = j.online; ts = j.timestamp as number;
+      /* Sparkplug 3.0: {"online": <boolean>, "timestamp": <ms>} (schemas.ts State) */
+      const st = decodeState(text);
+      if (Result.isFailure(st)) { return this._badState(topic, st.failure); }
+      online = st.success.online; ts = st.success.timestamp;
     } else {
       /* 2.2 legacy: the string ONLINE / OFFLINE */
-      const t = text.trim().toUpperCase();
-      if (t !== 'ONLINE' && t !== 'OFFLINE') { return this._badState(topic, 'legacy STATE must be ONLINE or OFFLINE'); }
-      online = t === 'ONLINE'; ts = Date.now();
+      const legacy = decodeLegacyState(text);
+      if (legacy === null) { return this._badState(topic, 'legacy STATE must be ONLINE or OFFLINE'); }
+      online = legacy; ts = Date.now();
     }
     if (ts < this.lastState) { return; }
     this.lastState = ts;
