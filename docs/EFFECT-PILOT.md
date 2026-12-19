@@ -4,7 +4,33 @@ This pilot moved the MQTT factory simulator to strict TypeScript and Effect 4.2.
 decide whether the other simulators and the SDK should do the same. Behaviour was not meant to change. The 39
 existing tests pass and their assertions were not edited: only the imports changed, from `.mjs` to `.ts`.
 
-Branch `wt/effect-pilot`, four commits: TypeScript, the session layer, Schema, then these measurements.
+Branch `wt/effect-pilot`, four commits: TypeScript, the session layer, Schema, then these measurements. A fifth
+commit trims it to the outcome below; the sections after it describe the full-Effect version as it was measured.
+
+## Outcome: strict TypeScript and Effect Schema only (decided 2026-12-19)
+
+We keep strict TypeScript and Effect Schema, and drop the rest of Effect. The session layer is the plain strict
+TypeScript of the first commit again: `runtime.ts`, `errors.ts` and `session-queue.ts` are gone, and `conn.ts`,
+the Sparkplug node, UNS and VDA 5050 behave as on main. `schemas.ts` is the only file that
+imports `effect`; it hands plain results (`string[]`, booleans, `{ ok, value } | { ok, error }`) to the rest.
+
+The 39 tests pass (3 runs in a row on the pc) and `tsc` reports no errors. Measured on the pc against main's code,
+same method as below:
+
+| | main | Schema only | full Effect |
+|---|---:|---:|---:|
+| startup to "devices →" | 357–407 ms | 769–821 ms | 862–880 ms |
+| msgs/s, changed / all mode | 109.6 / 1313 | 109.5 / 1308 | 109.5 / 1306 |
+| CPU, changed / all mode | 2.4 % / 3.0 % | 2.9 % / 4.0 % | 3.3–3.7 % / 4.6–5.3 % |
+| RSS, changed / all mode | 83 / 108 MB | 110 / 137 MB | 122–126 / 146–215 MB |
+| Docker image | 264 MB | 293 MB | 372 MB |
+
+- Startup: almost all of the extra 400 ms is loading `effect/Schema` (306–325 ms alone; `schemas.ts` 352–360 ms).
+  The settings are validated before the first connect, so loading it later would not help.
+- The image no longer ships effect's sources, type declarations, source maps and AI docs (Dockerfile build stage):
+  that took it from 371 MB to 293 MB. The image starts and reports `healthy`.
+- The publish path is main's code again; the per-publish benchmark was not re-run.
+- The Sparkplug TCK has not been run on this simulator, before or after the pilot (ACCEPTANCE.md still lists it).
 
 ## How it runs
 

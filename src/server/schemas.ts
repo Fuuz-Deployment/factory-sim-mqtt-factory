@@ -13,6 +13,8 @@
  * Each rule carries the message the simulator has always reported for it (message / messageMissingKey
  * annotations, or the string a filter returns), so the API and log text are unchanged. Decoding uses
  * errors: 'all' where every problem is listed (settings, addresses) and the first issue elsewhere.
+ *
+ * Only this file imports effect: callers get string lists, booleans or a plain Decoded result.
  */
 import * as Result from 'effect/Result';
 import * as Schema from 'effect/Schema';
@@ -24,6 +26,11 @@ export const ENVELOPES = ['envelope', 'bare', 'umh', 'object'] as const;
 export const CONTROLS = ['Sim_SeqGap', 'Sim_IgnoreRebirth', 'Sim_HistoricalBurst', 'Sim_ReconnectStorm', 'Sim_RetainedFlood', 'Sim_RetainedClear', 'Sim_SessionTakeover', 'Sim_DeviceOffline'] as const;
 
 const ID = /^[A-Za-z0-9_-]+$/;
+
+/* what the decode functions below return */
+export type Decoded<A> = { ok: true; value: A } | { ok: false; error: string };
+const ok = <A>(value: A): Decoded<A> => ({ ok: true, value });
+const no = <A>(error: string): Decoded<A> => ({ ok: false, error });
 const formatter = SchemaIssue.makeFormatterStandardSchemaV1();
 
 /* the messages of a failed decode, in schema order; [] when it decoded.
@@ -119,11 +126,11 @@ const LegacyState = Schema.Literals(['ONLINE', 'OFFLINE']);
 const isLegacyState = Schema.is(LegacyState);
 
 /* Sparkplug 3.0 STATE text → { online, timestamp }, or why it is refused */
-export function decodeState(text: string): Result.Result<State, string> {
+export function decodeState(text: string): Decoded<State> {
   let j: unknown;
-  try { j = JSON.parse(text); } catch { return Result.fail('not JSON'); }
+  try { j = JSON.parse(text); } catch { return no('not JSON'); }
   const r = decodeStateJson(j);
-  return Result.isSuccess(r) ? Result.succeed(r.success) : Result.fail(messages(r)[0]?.message ?? 'invalid');
+  return Result.isSuccess(r) ? ok(r.success) : no(messages(r)[0]?.message ?? 'invalid');
 }
 
 /* 2.2 legacy STATE: ONLINE / OFFLINE (any case, trimmed) → online, or null when it is neither */
@@ -145,9 +152,9 @@ const Command = Schema.Struct({
 const decodeCommandResult = Schema.decodeUnknownResult(Command, { onExcessProperty: 'ignore' });
 
 /* a decoded NCMD / DCMD → its metrics, or why it is refused (seq set, no metrics) */
-export function decodeCommand(payload: SpbPayload): Result.Result<Metric[], string> {
+export function decodeCommand(payload: SpbPayload): Decoded<Metric[]> {
   const r = decodeCommandResult(payload);
-  return Result.isSuccess(r) ? Result.succeed(payload.metrics ?? []) : Result.fail(messages(r)[0]?.message ?? 'invalid');
+  return Result.isSuccess(r) ? ok(payload.metrics ?? []) : no(messages(r)[0]?.message ?? 'invalid');
 }
 
 /* ── UNS /cmd ── */

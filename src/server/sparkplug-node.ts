@@ -16,11 +16,10 @@
  *   DDEATH   device offline / removed; NDEATH published before a clean DISCONNECT
  * Timestamps are real UTC milliseconds even under time acceleration.
  *
- * Session work (births, DATA, DDEATH, controls) runs as Effects through one serial queue per edge node
- * (session-queue.ts), tied to the MQTT session it was queued for: the queue's worker is interrupted when
- * the session ends. A publish that fails (error, ack timeout, socket closed) fails the task with
- * NotPublished, which marks the node unborn and drops the connection, so the reconnect does a clean
- * NBIRTH + DBIRTHs: no DDATA can follow a DBIRTH the broker never accepted.
+ * Session work (births, DATA, DDEATH, controls) runs through one serial queue per edge node, tied to
+ * the MQTT session it was queued for. A publish that fails (error, ack timeout, socket closed) aborts
+ * the task, marks the node unborn and drops the connection, so the reconnect does a clean NBIRTH +
+ * DBIRTHs: no DDATA can follow a DBIRTH the broker never accepted.
  *
  * Inbound commands are strict (each refusal is counted in `rejected` and logged at most every 5 s):
  * retained NCMD/DCMD are ignored, payloads > 1 MB, commands carrying seq, metrics with no or several
@@ -28,13 +27,8 @@
  */
 import type { IPublishPacket } from 'mqtt';
 import type { Sim } from '@fuuz-sims/sdk';
-import * as Effect from 'effect/Effect';
-import * as Result from 'effect/Result';
-import { Conn } from './conn.ts';
+import { Conn, sleep } from './conn.ts';
 import type { Will } from './conn.ts';
-import { NotPublished } from './errors.ts';
-import type { SubscribeError } from './errors.ts';
-import { SessionQueue } from './session-queue.ts';
 import { decodeCommand, decodeLegacyState, decodeState } from './schemas.ts';
 import { DT, encode, decode, metricFor, setValue, getValue, datatypeOf, valueFieldOf, valueFieldsOf } from '../sparkplug.ts';
 import type { Metric, SpbPayload } from '../sparkplug.ts';
@@ -59,7 +53,8 @@ export class SparkplugNode {
   hostOnline = false;
   lastState = 0;
   pendingGap = 0;
-  readonly queue: SessionQueue;                   /* the serial session queue (a new epoch on every connect and close) */
+  q: Promise<void> = Promise.resolve();           /* the serial session queue */
+  gen = 0;                                        /* session generation: +1 on every connect and close */
   readonly sentQ = new Map<string, string>();     /* 'device|metric' → quality last sent */
   readonly sentV = new Map<string, unknown>();    /* 'device|metric' → value last sent (deadband) */
   rejected = 0; rejLogAt = 0; rejSuppressed = 0;
@@ -70,7 +65,6 @@ export class SparkplugNode {
     this.f = factory;
     this.sim = factory.sim;
     this.edgeNode = edgeNode;
-    this.queue = new SessionQueue(factory.rt, e => Effect.sync(() => this._failed(e)));
     this.conn = this._newConn();
   }
 
@@ -93,36 +87,40 @@ export class SparkplugNode {
       },
       onConnect: c => this._onConnect(c),
       onMessage: (t, p, packet, c) => this._onMessage(t, p, packet, c),
-      onClose: c => { if (c === this.conn) { this.born = false; this.queue.next(); } }
+      onClose: c => { if (c === this.conn) { this.born = false; this.gen++; } }
     });
   }
 
-  /* Queue session work. A task queued for one session is dropped once that session is gone; a task that
-     fails (a failed publish) fails the session. Returns when the task has run. */
-  run<E>(task: Effect.Effect<void, E>): Promise<void> { return this.queue.run(task); }
-
-  _failed(e: unknown): void {
-    this.born = false;
-    if (this.conn.closing || this.conn.superseded) { return; }   /* shutting down / rebuilding */
-    this.conn.log('error', `Sparkplug ${this.edgeNode}: ${(e as Error).message}; dropping the session so the reconnect births cleanly`);
-    this.conn.fail(null, (e as Error).message);
+  /* Queue session work. A task queued for one session is skipped once that session is gone; a task that
+     throws (a failed publish) fails the session. Returns when the task has run. */
+  run(fn: () => Promise<unknown>): Promise<void> {
+    const gen = this.gen;
+    this.q = this.q.then(async () => {
+      if (gen !== this.gen) { return; }
+      try { await fn(); }
+      catch (e) {
+        this.born = false;
+        if (this.conn.closing || this.conn.superseded) { return; }   /* shutting down / rebuilding */
+        this.conn.log('error', `Sparkplug ${this.edgeNode}: ${(e as Error).message}; dropping the session so the reconnect births cleanly`);
+        this.conn.fail(null, (e as Error).message);
+      }
+    });
+    return this.q;
   }
 
   start(): void { this.conn.open(); }
 
   deathPayload(): Buffer { return encode({ timestamp: Date.now(), metrics: [{ name: 'bdSeq', timestamp: Date.now(), datatype: DT.Int64, long_value: this.bdSeq }] }); }
 
-  _onConnect(c: Conn): Effect.Effect<void, SubscribeError> {
-    return Effect.gen({ self: this }, function* () {
-      if (c !== this.conn) { return; }
-      this.queue.next();
-      const subs = [this.topic('NCMD'), `${NS}/${this.group}/DCMD/${this.edgeNode}/+`];
-      const s = this.f.settings();
-      if (s.primaryHostId) { subs.push(`${NS}/STATE/${s.primaryHostId}`); if (s.legacyState) { subs.push(`STATE/${s.primaryHostId}`); } }
-      yield* c.subscribe(subs, 1);   /* fails on a refused / downgraded SUBACK: the session fails */
-      if (!s.primaryHostId) { yield* Effect.promise(() => this.birth()); }
-      /* with a primary host: the retained STATE arrives right after SUBSCRIBE and triggers the birth */
-    });
+  async _onConnect(c: Conn): Promise<void> {
+    if (c !== this.conn) { return; }
+    this.gen++;
+    const subs = [this.topic('NCMD'), `${NS}/${this.group}/DCMD/${this.edgeNode}/+`];
+    const s = this.f.settings();
+    if (s.primaryHostId) { subs.push(`${NS}/STATE/${s.primaryHostId}`); if (s.legacyState) { subs.push(`STATE/${s.primaryHostId}`); } }
+    await c.subscribe(subs, 1);   /* throws on a refused / downgraded SUBACK: the session fails */
+    if (!s.primaryHostId) { await this.birth(); }
+    /* with a primary host: the retained STATE arrives right after SUBSCRIBE and triggers the birth */
   }
 
   nextSeq(): number { const s = this.seq; this.seq = (this.seq + 1) % 256; return s; }
@@ -196,10 +194,9 @@ export class SparkplugNode {
     return [...defs.values()];
   }
 
-  birth(): Promise<void> { return this.run(this._birth()); }
+  birth(): Promise<void> { return this.run(() => this._birth()); }
 
-  _birth(): Effect.Effect<void, NotPublished> {
-    return Effect.gen({ self: this }, function* () {
+  async _birth(): Promise<void> {
     if (!this.conn.connected) { return; }
     if (this.f.settings().primaryHostId && !this.hostOnline) { return; }   /* gated: STATE online births */
     this.born = false;
@@ -218,10 +215,9 @@ export class SparkplugNode {
       ...this.alarmMetrics(true),
       ...this.templateDefinitions()
     ];
-    yield* this._pub('NBIRTH', null, { timestamp: now, seq: this.nextSeq(), metrics: node });
-    for (const d of this.devices()) { if (!this.offline.has(d.id)) { yield* this._dbirth(d); } }
+    await this._pub('NBIRTH', null, { timestamp: now, seq: this.nextSeq(), metrics: node });
+    for (const d of this.devices()) { if (!this.offline.has(d.id)) { await this._dbirth(d); } }
     this.born = true;
-    });
   }
 
   /* The factory's active alarms as node metrics (NBIRTH, then NDATA whenever they change). */
@@ -236,25 +232,25 @@ export class SparkplugNode {
   }
 
   alarmData(): Promise<void> {
-    return this.run(Effect.suspend(() => {
-      if (!this.born || !this.conn.connected) { return Effect.void; }
-      return this._pub('NDATA', null, { timestamp: Date.now(), seq: this.nextSeq(), metrics: this.alarmMetrics(false) });
-    }));
+    return this.run(async () => {
+      if (!this.born || !this.conn.connected) { return; }
+      await this._pub('NDATA', null, { timestamp: Date.now(), seq: this.nextSeq(), metrics: this.alarmMetrics(false) });
+    });
   }
 
   /* queued DBIRTH / DDEATH of one device (structure changes); only while the node is born */
-  dbirth(d: Device | null | undefined): Promise<void> { return this.run(Effect.suspend(() => (this.born && d && !this.offline.has(d.id) ? this._dbirth(d) : Effect.void))); }
-  ddeath(deviceId: string): Promise<void> { return this.run(Effect.suspend(() => (this.born ? this._ddeath(deviceId) : Effect.void))); }
+  dbirth(d: Device | null | undefined): Promise<void> { return this.run(async () => { if (this.born && d && !this.offline.has(d.id)) { await this._dbirth(d); } }); }
+  ddeath(deviceId: string): Promise<void> { return this.run(async () => { if (this.born) { await this._ddeath(deviceId); } }); }
 
-  _dbirth(d: Device): Effect.Effect<void, NotPublished> {
-    return Effect.suspend(() => this._pub('DBIRTH', d.id, { timestamp: Date.now(), seq: this.nextSeq(), metrics: this.deviceMetrics(d, true) }));
+  async _dbirth(d: Device): Promise<void> {
+    await this._pub('DBIRTH', d.id, { timestamp: Date.now(), seq: this.nextSeq(), metrics: this.deviceMetrics(d, true) });
   }
 
-  _ddeath(deviceId: string): Effect.Effect<void, NotPublished> {
-    return Effect.suspend(() => this._pub('DDEATH', deviceId, { timestamp: Date.now(), seq: this.nextSeq() }));
+  async _ddeath(deviceId: string): Promise<void> {
+    await this._pub('DDEATH', deviceId, { timestamp: Date.now(), seq: this.nextSeq() });
   }
 
-  data(): Promise<void> { return this.run(this._data()); }
+  data(): Promise<void> { return this.run(() => this._data()); }
 
   /* report by exception: a tag goes in DDATA when its value changed (beyond its deadband) or its quality did */
   _changedFilter(d: Device): Include {
@@ -269,11 +265,10 @@ export class SparkplugNode {
     };
   }
 
-  _data(): Effect.Effect<void, NotPublished> {
-    return Effect.gen({ self: this }, function* () {
+  async _data(): Promise<void> {
     if (!this.born || !this.conn.connected) { return; }
     const l = this.sim.link();
-    if (l.latencyMs) { yield* Effect.sleep(l.latencyMs); }
+    if (l.latencyMs) { await sleep(l.latencyMs); }
     const gap = this.pendingGap || 0;
     this.pendingGap = 0;
     if (gap > 0) { this.seq = (this.seq + gap) % 256; this.conn.log('info', `seq gap of ${gap} injected on ${this.edgeNode}`); }
@@ -284,16 +279,14 @@ export class SparkplugNode {
       if (this.offline.has(d.id)) { continue; }
       const metrics = this.deviceMetrics(d, false, onlyChanged ? this._changedFilter(d) : null);
       if (!metrics.length) { continue; }
-      yield* this._pub('DDATA', d.id, { timestamp: Date.now(), seq: this.nextSeq(), metrics });
+      await this._pub('DDATA', d.id, { timestamp: Date.now(), seq: this.nextSeq(), metrics });
     }
-    });
   }
 
   /* Store-and-forward style back-fill: n historical points per device, spaced one interval apart. */
-  historicalBurst(n: number): Promise<void> { return this.run(this._historicalBurst(n)); }
+  historicalBurst(n: number): Promise<void> { return this.run(() => this._historicalBurst(n)); }
 
-  _historicalBurst(n: number): Effect.Effect<void, NotPublished> {
-    return Effect.gen({ self: this }, function* () {
+  async _historicalBurst(n: number): Promise<void> {
     if (!this.born) { return; }
     const step = +this.f.settings().publishIntervalMs || 10000;
     for (const d of this.devices()) {
@@ -302,24 +295,21 @@ export class SparkplugNode {
         if (!this.born) { return; }
         const metrics = this.deviceMetrics(d, false).filter(m => m.template_value === undefined && m.dataset_value === undefined)
           .map(m => ({ ...m, timestamp: Date.now() - k * step, is_historical: true }));
-        yield* this._pub('DDATA', d.id, { timestamp: Date.now(), seq: this.nextSeq(), metrics });
+        await this._pub('DDATA', d.id, { timestamp: Date.now(), seq: this.nextSeq(), metrics });
       }
     }
-    });
   }
 
-  /* one Sparkplug message of the session; NotPublished (the session is already failed) if it did not go out */
-  _pub(type: string, device: string | null, payload: SpbPayload): Effect.Effect<void, NotPublished> {
-    return Effect.gen({ self: this }, function* () {
-      const l = this.sim.link();
-      let buf = encode(payload);   /* a payload that does not verify throws: a defect, it fails the session too */
-      if (l.error) { buf = buf.subarray(0, Math.max(1, buf.length >> 1)); this.conn.handle?.error('malformed ' + type + ' (protocolError fault)'); }
-      const where = `${this.edgeNode}${device ? '/' + device : ''}`;
-      if (!(yield* this.conn.publishE(this.topic(type, device), buf, { qos: 0, retain: false }))) { return yield* new NotPublished({ type, where }); }
-      if (this.sim.log.on) {
-        this.conn.log(l.error ? 'error' : 'out', `${type} ${where} seq ${payload.seq ?? '-'}${payload.metrics ? ', ' + payload.metrics.length + ' metrics' : ''}${l.error ? ' (malformed)' : ''}`);
-      }
-    });
+  async _pub(type: string, device: string | null, payload: SpbPayload): Promise<boolean> {
+    const l = this.sim.link();
+    let buf = encode(payload);
+    if (l.error) { buf = buf.subarray(0, Math.max(1, buf.length >> 1)); this.conn.handle?.error('malformed ' + type + ' (protocolError fault)'); }
+    const ok = await this.conn.publish(this.topic(type, device), buf, { qos: 0, retain: false });
+    if (!ok) { throw new Error(`${type} ${this.edgeNode}${device ? '/' + device : ''} was not published`); }
+    if (this.sim.log.on) {
+      this.conn.log(l.error ? 'error' : 'out', `${type} ${this.edgeNode}${device ? '/' + device : ''} seq ${payload.seq ?? '-'}${payload.metrics ? ', ' + payload.metrics.length + ' metrics' : ''}${l.error ? ' (malformed)' : ''}`);
+    }
+    return ok;
   }
 
   /* count a refused command; log it, but at most once per REJECT_LOG_MS */
@@ -355,9 +345,9 @@ export class SparkplugNode {
     if (payload.length > MAX_CMD) { return this._reject(`${where}: ${payload.length} bytes, over the 1 MB limit`); }
     let msg: SpbPayload;
     try { msg = decode(payload); } catch (e) { return this._reject(`${where}: undecodable payload (${(e as Error).message})`); }
-    const cmd = decodeCommand(msg);   /* Schema: no seq, at least one metric */
-    if (Result.isFailure(cmd)) { return this._reject(`${where}: ${cmd.failure}`); }
-    const metrics = cmd.success;
+    const cmd = decodeCommand(msg);   /* schemas.ts Command: no seq, at least one metric */
+    if (!cmd.ok) { return this._reject(`${where}: ${cmd.error}`); }
+    const metrics = cmd.value;
     this.conn.log('in', `${where}: ${metrics.map(m => m.name ?? ('alias ' + m.alias)).join(', ')}`);
     if (type === 'NCMD') {
       let rebirth = false;
@@ -400,8 +390,8 @@ export class SparkplugNode {
     if (topic.startsWith(NS + '/')) {
       /* Sparkplug 3.0: {"online": <boolean>, "timestamp": <ms>} (schemas.ts State) */
       const st = decodeState(text);
-      if (Result.isFailure(st)) { return this._badState(topic, st.failure); }
-      online = st.success.online; ts = st.success.timestamp;
+      if (!st.ok) { return this._badState(topic, st.error); }
+      online = st.value.online; ts = st.value.timestamp;
     } else {
       /* 2.2 legacy: the string ONLINE / OFFLINE */
       const legacy = decodeLegacyState(text);
@@ -417,16 +407,16 @@ export class SparkplugNode {
       /* spec: NDEATH, disconnect, then try (the next) server: here the same broker after the reconnect delay */
       this.born = false;
       const c = this.conn;
-      this.run(Effect.gen({ self: this }, function* () { yield* c.publishE(this.topic('NDEATH'), this.deathPayload(), { qos: 1 }); c.drop('primary host offline'); }));
+      this.run(async () => { await c.publish(this.topic('NDEATH'), this.deathPayload(), { qos: 1 }); c.drop('primary host offline'); });
     }
   }
 
   setDeviceOffline(deviceId: string, off: boolean): Promise<void> {
-    return this.run(Effect.gen({ self: this }, function* () {
+    return this.run(async () => {
       if (!this.devices().some(d => d.id === deviceId)) { return; }
-      if (off && !this.offline.has(deviceId)) { this.offline.add(deviceId); if (this.born) { yield* this._ddeath(deviceId); } }
-      if (!off && this.offline.has(deviceId)) { this.offline.delete(deviceId); if (this.born) { yield* this._dbirth(this.devices().find(d => d.id === deviceId)!); } }
-    }));
+      if (off && !this.offline.has(deviceId)) { this.offline.add(deviceId); if (this.born) { await this._ddeath(deviceId); } }
+      if (!off && this.offline.has(deviceId)) { this.offline.delete(deviceId); if (this.born) { await this._dbirth(this.devices().find(d => d.id === deviceId)!); } }
+    });
   }
 
   /* A second session with the same client id: the broker kicks the old one, whose Will (old bdSeq) arrives after the new NBIRTH. */
@@ -439,7 +429,6 @@ export class SparkplugNode {
   }
 
   async stop(): Promise<void> {
-    void this.queue.close();
     /* NDEATH before DISCONNECT (3.1.1); over 5.0 the DISCONNECT also carries reason 0x04 Disconnect with Will
        Message (tck-id-payloads-ndeath-will-message-publisher-disconnect-mqtt50) */
     const v5 = +this.f.settings().mqttVersion === 5;
